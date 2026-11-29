@@ -28,7 +28,15 @@ describe('token encryption', () => {
   });
 
   it('explains a bad key in plain words', () => {
-    expect(() => parseKey('short')).toThrow(/32 bytes/);
+    expect(() => parseKey('short')).toThrow(/too short/);
+  });
+
+  it('takes a base64 key as it is, and turns a host-generated value into a 32-byte key', () => {
+    expect(parseKey(key)).toEqual(Buffer.from(key, 'base64'));
+    const generated = 'a1b2c3d4e5f60718293a4b5c6d7e8f90'; // 32 hex characters, like Render's Generate
+    expect(parseKey(generated)).toHaveLength(32);
+    expect(parseKey(generated)).toEqual(parseKey(` ${generated} `));
+    expect(decrypt(encrypt('token', generated), generated)).toBe('token');
   });
 
   it('rejects unknown formats', () => {

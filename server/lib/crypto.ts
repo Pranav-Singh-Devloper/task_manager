@@ -1,19 +1,23 @@
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 
 const VERSION = 'v1';
 const KEY_BYTES = 32;
 const IV_BYTES = 12;
 const TAG_BYTES = 16;
 
-/** Reads TOKEN_ENCRYPTION_KEY (32 bytes, base64). Throws with a plain explanation when it is wrong. */
-export function parseKey(keyBase64: string): Buffer {
-  const key = Buffer.from(keyBase64, 'base64');
-  if (key.length !== KEY_BYTES) {
-    throw new Error(
-      `TOKEN_ENCRYPTION_KEY must be 32 bytes encoded as base64 (got ${key.length}). Create one with: openssl rand -base64 32`,
-    );
-  }
-  return key;
+/**
+ * Reads TOKEN_ENCRYPTION_KEY. The usual form is 32 bytes as base64 (`openssl rand -base64 32`). A host's own
+ * "generate" button gives some other long random text (Render's is 32 hex characters); any such value of 32
+ * characters or more is turned into a 32-byte key with SHA-256. Throws with a plain explanation when it is too short.
+ */
+export function parseKey(keyText: string): Buffer {
+  const key = keyText.trim();
+  const raw = Buffer.from(key, 'base64');
+  if (raw.length === KEY_BYTES && /^[A-Za-z0-9+/]{43}=$/.test(key)) return raw;
+  if (key.length >= 32) return createHash('sha256').update(key, 'utf8').digest();
+  throw new Error(
+    `TOKEN_ENCRYPTION_KEY is too short (${key.length} characters). Create one with: openssl rand -base64 32`,
+  );
 }
 
 /** AES-256-GCM. Output is "v1:" + base64(iv | auth tag | ciphertext). */
