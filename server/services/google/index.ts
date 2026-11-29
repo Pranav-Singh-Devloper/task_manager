@@ -1,5 +1,6 @@
 import type { Env } from '../../env';
 import { FileStateStore } from '../state';
+import { PostgresStateStore } from '../pgState';
 import { GoogleAuth } from './auth';
 import { LiveCalendar } from './live/calendar';
 import { LiveDrive } from './live/drive';
@@ -25,7 +26,9 @@ export async function createGoogleServices(env: Env): Promise<GoogleSetup> {
     return { google: mock.services };
   }
 
-  const state = new FileStateStore(env.dataDir, env.ownerEmail);
+  const state = env.databaseUrl
+    ? new PostgresStateStore(env.databaseUrl, env.ownerEmail)
+    : new FileStateStore(env.dataDir, env.ownerEmail);
   const auth = new GoogleAuth(env, state);
   const ctx = { authClient: () => auth.ownerClient(), onInvalidGrant: () => auth.markInvalid() };
   return {

@@ -23,6 +23,7 @@ const schema = z.object({
   OWNER_EMAIL: optional,
   ALLOWED_EMAILS: optional,
   SPREADSHEET_ID: optional,
+  DATABASE_URL: optional,
   DEFAULT_TIMEZONE: z.preprocess(
     (v) => (v === '' ? undefined : v),
     z.string().default('Asia/Kolkata'),
@@ -47,6 +48,8 @@ export interface Env {
   ownerEmail: string;
   allowedEmails: string[];
   spreadsheetId?: string;
+  /** Postgres for the server's own state, where the disk does not last (Render). Unset: DATA_DIR/state.json. */
+  databaseUrl?: string;
   defaultTimezone: string;
   maxUploadMb: number;
   logLevel: string;
@@ -112,6 +115,7 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
     ownerEmail,
     allowedEmails: allowed,
     spreadsheetId: e.SPREADSHEET_ID,
+    databaseUrl: e.DATABASE_URL,
     defaultTimezone: e.DEFAULT_TIMEZONE,
     maxUploadMb: e.MAX_UPLOAD_MB,
     logLevel: e.LOG_LEVEL,

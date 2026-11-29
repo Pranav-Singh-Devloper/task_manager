@@ -71,8 +71,16 @@ export function startJobs(data: DataLayer, google: GoogleServices, logger: Logge
     cron.schedule('*/5 * * * *', () => void retry()),
     cron.schedule('0 * * * *', () => void expire()),
   ];
+  // A host that sleeps when idle (Render's free plan) starts the server fresh on the next visit, so catch up then.
+  const catchUp = setTimeout(() => {
+    void retry().then(() => expire());
+  }, 30_000);
+  catchUp.unref();
   return {
     run: (name) => (name === 'calendar-retry' ? retry() : expire()),
-    stop: () => tasks.forEach((t) => t.stop()),
+    stop: () => {
+      clearTimeout(catchUp);
+      tasks.forEach((t) => t.stop());
+    },
   };
 }

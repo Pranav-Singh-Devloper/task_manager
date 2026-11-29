@@ -46,3 +46,10 @@ jobs:
           tags: ghcr.io/pranav-singh-devloper/task_manager:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      # Render pulls the new image when its deploy hook is called. The hook is a secret (RENDER_DEPLOY_HOOK);
+      # without it this step does nothing.
+      - name: Tell Render to deploy
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: |
+          if [ -n "$HOOK" ]; then curl -fsS -X POST "$HOOK" > /dev/null && echo "Render deploy started"; else echo "No Render deploy hook set"; fi
