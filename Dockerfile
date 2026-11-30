@@ -4,20 +4,23 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
-RUN npm run build && npm prune --omit=dev
+# Then keep only what the server needs at run time. The image is pulled each time Render wakes the app, so its size
+# is the wait: the compilers in @next/swc are only used to build, and .next/cache only speeds up the next build.
+RUN npm run build && npm prune --omit=dev && rm -rf node_modules/@next/swc-* .next/cache
 
 FROM node:22-slim
 ENV NODE_ENV=production PORT=3000 DATA_DIR=/data
 WORKDIR /app
-COPY --from=build /app/package.json ./package.json
-COPY --from=build /app/node_modules ./node_modules
-COPY --from=build /app/.next ./.next
-COPY --from=build /app/dist ./dist
-COPY --from=build /app/public ./public
-COPY --from=build /app/messages ./messages
-COPY --from=build /app/i18n ./i18n
-COPY --from=build /app/next.config.mjs ./next.config.mjs
-RUN mkdir -p /data && chown -R node:node /data /app
+# Owned by the app's user as they are copied: changing the owner afterwards would store every file a second time.
+COPY --from=build --chown=node:node /app/package.json ./package.json
+COPY --from=build --chown=node:node /app/node_modules ./node_modules
+COPY --from=build --chown=node:node /app/.next ./.next
+COPY --from=build --chown=node:node /app/dist ./dist
+COPY --from=build --chown=node:node /app/public ./public
+COPY --from=build --chown=node:node /app/messages ./messages
+COPY --from=build --chown=node:node /app/i18n ./i18n
+COPY --from=build --chown=node:node /app/next.config.mjs ./next.config.mjs
+RUN mkdir -p /data && chown node:node /data /app
 USER node
 VOLUME /data
 EXPOSE 3000

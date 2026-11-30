@@ -1,4 +1,4 @@
-import { google, type drive_v3 } from 'googleapis';
+import { drive, type drive_v3 } from '@googleapis/drive';
 import type { DriveClient, DriveFile, UploadInput } from '../types';
 import { run, type LiveContext } from './call';
 
@@ -38,7 +38,7 @@ export class LiveDrive implements DriveClient {
   constructor(private readonly ctx: LiveContext) {}
 
   private async api(): Promise<drive_v3.Drive> {
-    return google.drive({ version: 'v3', auth: await this.ctx.authClient() });
+    return drive({ version: 'v3', auth: await this.ctx.authClient() });
   }
 
   async getFile(fileId: string): Promise<DriveFile> {

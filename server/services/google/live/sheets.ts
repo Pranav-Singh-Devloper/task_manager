@@ -1,4 +1,4 @@
-import { google, type sheets_v4 } from 'googleapis';
+import { sheets, type sheets_v4 } from '@googleapis/sheets';
 import type { Cell } from '../../../../shared/types';
 import type { SheetsRepo, TabFormat, TabInfo, TabSpec, TabWrite } from '../types';
 import { run, type LiveContext } from './call';
@@ -118,7 +118,7 @@ export class LiveSheets implements SheetsRepo {
   constructor(private readonly ctx: LiveContext) {}
 
   private async api(): Promise<sheets_v4.Sheets> {
-    return google.sheets({ version: 'v4', auth: await this.ctx.authClient() });
+    return sheets({ version: 'v4', auth: await this.ctx.authClient() });
   }
 
   private remember(spreadsheetId: string, tabs: TabInfo[]): void {

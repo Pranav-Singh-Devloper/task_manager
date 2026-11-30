@@ -1,4 +1,4 @@
-import { google, type calendar_v3 } from 'googleapis';
+import { calendar, type calendar_v3 } from '@googleapis/calendar';
 import type { CalendarClient, CalendarEvent, CalendarEventInput } from '../types';
 import { run, type LiveContext } from './call';
 
@@ -15,7 +15,7 @@ export class LiveCalendar implements CalendarClient {
   constructor(private readonly ctx: LiveContext) {}
 
   private async api(): Promise<calendar_v3.Calendar> {
-    return google.calendar({ version: 'v3', auth: await this.ctx.authClient() });
+    return calendar({ version: 'v3', auth: await this.ctx.authClient() });
   }
 
   async insertEvent(calendarId: string, event: CalendarEventInput): Promise<CalendarEvent> {
