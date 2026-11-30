@@ -13,7 +13,8 @@ import {
 } from '../lib/errors';
 import type { AuditAction, ChangeSource, RescheduleEntry } from './audit';
 import type { CategoryConfig } from './config';
-import { isOpenStatus, queryMeetings, type ListOptions, type Page } from './listing';
+import { summarize, type MeetingsSummary } from '../../shared/listing';
+import { listContext, listRows, queryMeetings, type ListOptions, type Page } from './listing';
 import { titleOf, toMeeting } from './meetingView';
 import { learnOptions } from './lookups';
 import { parseRow, serializeRow, type RowRecord } from './rows';
@@ -186,22 +187,8 @@ export class MeetingService {
   }
 
   /** What the dashboard's top needs: the next few meetings, and how many need attention. */
-  async summary(): Promise<{
-    next: Meeting | null;
-    /** The next three open meetings, soonest first; `next` is the first of them. */
-    upcoming: Meeting[];
-    incomplete: number;
-    waiting: number;
-    unsynced: number;
-  }> {
+  async summary(): Promise<MeetingsSummary> {
     const snap = await this.store.snapshot();
-    const upcoming = queryMeetings(this.store, snap, {
-      scope: 'upcoming',
-      sort: 'date',
-      dir: 'asc',
-    }).meetings;
-    const incomplete = queryMeetings(this.store, snap, { incomplete: true }).total;
-    const waiting = queryMeetings(this.store, snap, { awaiting: true }).total;
     // Meetings that should be on the calendar and are not (yet): the "Fix now" line.
     let unsynced = 0;
     for (const data of snap.categories.values()) {
@@ -212,14 +199,7 @@ export class MeetingService {
         }
       }
     }
-    const soonest = upcoming.filter((m) => isOpenStatus(m.values.meeting_status)).slice(0, 3);
-    return {
-      next: soonest[0] ?? null,
-      upcoming: soonest,
-      incomplete,
-      waiting,
-      unsynced,
-    };
+    return summarize(listRows(snap), listContext(this.store, snap), unsynced);
   }
 
   /** Stops waiting for a next date without scheduling one (§7.6). */

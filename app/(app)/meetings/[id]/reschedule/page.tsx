@@ -1,13 +1,10 @@
-import { RescheduleScreen } from '@/components/meeting/reschedule-screen';
+import { Suspense } from 'react';
+import { RescheduleRoute } from '@/components/route-screens';
 
-export default async function ReschedulePage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ id: string }>;
-  searchParams: Promise<{ return?: string }>;
-}) {
-  const { id } = await params;
-  const { return: returnTo } = await searchParams;
-  return <RescheduleScreen id={id} returnTo={returnTo} />;
+export default function ReschedulePage() {
+  return (
+    <Suspense fallback={null}>
+      <RescheduleRoute />
+    </Suspense>
+  );
 }

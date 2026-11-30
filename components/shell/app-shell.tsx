@@ -11,6 +11,7 @@ import { Sparkles } from '../motion';
 import { Button, buttonClasses } from '../ui/button';
 import { NAV_ITEMS, isActive, isFormPage } from './nav-items';
 import { Brand, SidebarContent } from './sidebar-content';
+import { OfflineBanner } from './offline-banner';
 import { SignInBanner } from './sign-in-banner';
 import { SignOutButton } from './sign-out-button';
 import { TopBarControls } from './top-bar-controls';
@@ -99,6 +100,7 @@ export function AppShell({ userName, children }: { userName: string; children: R
           tabIndex={-1}
           className="mx-auto max-w-[1200px] px-4 pb-28 pt-4 md:px-8 md:pb-8 md:pt-5"
         >
+          <OfflineBanner />
           <SignInBanner />
           {children}
         </main>

@@ -1,6 +1,5 @@
-import { TrackerFormScreen } from '@/components/trackers/tracker-form';
+import { TrackerRowRoute } from '@/components/route-screens';
 
-export default async function NewTrackerRowPage({ params }: { params: Promise<{ slug: string }> }) {
-  const { slug } = await params;
-  return <TrackerFormScreen slug={slug} />;
+export default function NewTrackerRowPage() {
+  return <TrackerRowRoute />;
 }

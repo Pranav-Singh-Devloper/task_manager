@@ -1,6 +1,5 @@
-import { EditMeetingScreen } from '@/components/meeting/edit-meeting-screen';
+import { EditMeetingRoute } from '@/components/route-screens';
 
-export default async function EditMeetingPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
-  return <EditMeetingScreen id={id} />;
+export default function EditMeetingPage() {
+  return <EditMeetingRoute />;
 }

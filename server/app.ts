@@ -10,6 +10,7 @@ import { calendarRouter, filesRouter } from './routes/files';
 import { healthRouter } from './routes/health';
 import { meetingsRouter } from './routes/meetings';
 import { metaRouter } from './routes/meta';
+import { offlineRouter } from './routes/offline';
 import { recoverRouter } from './routes/recover';
 import { trackersRouter } from './routes/trackers';
 import { AppError } from './lib/errors';
@@ -50,6 +51,7 @@ export function createApp({ env, google, logger, auth }: AppDeps): Express {
   api.use(metaRouter(data));
   api.use(meetingsRouter(data));
   api.use(trackersRouter(data));
+  api.use(offlineRouter(data));
   // Uploads are the heavy request, so they get their own limit (§10).
   api.post(
     '/files',

@@ -859,5 +859,13 @@
     "sortByDate": "Sort by {column} again",
     "sortUsual": "Back to the usual order",
     "orderFailed": "The new order could not be saved. Please try again."
+  },
+  "offline": {
+    "title": "Working offline: the server can't be reached right now.",
+    "showingCopy": "You're seeing your data as it was at {when}, saved on this computer. Your Google Sheet still has everything.",
+    "noCopy": "There is no saved copy on this computer yet. Your Google Sheet still has everything.",
+    "openSheet": "Open my Google Sheet",
+    "tryAgain": "Check again",
+    "checking": "Checking…"
   }
 }

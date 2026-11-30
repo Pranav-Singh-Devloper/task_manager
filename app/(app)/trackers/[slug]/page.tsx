@@ -1,12 +1,11 @@
 import { Suspense } from 'react';
-import { TrackerScreen } from '@/components/trackers/tracker-screen';
+import { TrackerRoute } from '@/components/route-screens';
 
-export default async function TrackerPage({ params }: { params: Promise<{ slug: string }> }) {
-  const { slug } = await params;
+export default function TrackerPage() {
   // The screen reads its filters from the address bar, which needs a Suspense boundary.
   return (
     <Suspense fallback={null}>
-      <TrackerScreen slug={slug} />
+      <TrackerRoute />
     </Suspense>
   );
 }

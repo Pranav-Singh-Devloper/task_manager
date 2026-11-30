@@ -30,6 +30,10 @@ jobs:
         run: npm run test:e2e
         env:
           CI: 'true'
+      - name: Working offline (built app, server down and waking)
+        run: npm run test:offline
+        env:
+          CI: 'true'
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
