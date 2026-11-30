@@ -866,6 +866,33 @@
     "noCopy": "There is no saved copy on this computer yet. Your Google Sheet still has everything.",
     "openSheet": "Open my Google Sheet",
     "tryAgain": "Check again",
-    "checking": "Checking…"
+    "checking": "Checking…",
+    "waiting": "{count, plural, one {# change is} other {# changes are}} saved on this computer. They will be sent to your Google Sheet when the server is back.",
+    "sending": "{count, plural, one {# change made offline is} other {# changes made offline are}} being sent to your Google Sheet.",
+    "sendNow": "Send now",
+    "stuckLabel": "A change that was not sent",
+    "conflict": "This was also changed in your Google Sheet while you were offline. Which version should be kept?",
+    "failed": "The server did not accept this change.",
+    "yours": "Yours: {value}",
+    "theirs": "In the Sheet: {value}",
+    "keepMine": "Keep mine",
+    "keepTheirs": "Keep the Sheet's",
+    "drop": "Remove this change",
+    "didStatus": "status set to {status}",
+    "didMove": "moved to {date}",
+    "did": {
+      "meeting_create": "new meeting",
+      "meeting_edit": "edited",
+      "meeting_status": "status changed",
+      "meeting_reschedule": "moved",
+      "meeting_complete": "marked done",
+      "row_create": "added",
+      "row_edit": "edited",
+      "row_delete": "moved to the Trash",
+      "list_order": "rows arranged"
+    },
+    "signOutWaiting": "{count, plural, one {# change has} other {# changes have}} not been sent yet. Sign out anyway and lose {count, plural, one {it} other {them}}?",
+    "signOutAnyway": "Sign out and lose them",
+    "signOutCancel": "Stay signed in"
   }
 }

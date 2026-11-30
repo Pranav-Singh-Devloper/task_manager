@@ -35,7 +35,7 @@ test.describe('error states', () => {
     await expect(page.getByText("We couldn't find that meeting.")).toBeVisible();
   });
 
-  test('a lost connection while saving keeps the form, and trying again makes one meeting', async ({
+  test('a save whose answer is lost waits on this computer, and sending it again makes one meeting', async ({
     page,
   }) => {
     const topic = `Offline ${Math.random().toString(36).slice(2, 8)}`;
@@ -56,11 +56,12 @@ test.describe('error states', () => {
       await route.continue();
     });
     await page.getByRole('button', { name: 'Save meeting' }).click();
-    await expect(page.getByText(/We couldn't save\. Your changes are still here/)).toBeVisible();
-    await expect(page.locator('#input-topic')).toHaveValue(topic);
-
-    await page.getByRole('button', { name: 'Try again' }).click();
+    // Shown at once. The server answers other requests, so the change is sent again straight away, and the
+    // server knows it already has it.
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(topic);
+    await expect(page.getByText(/saved on this computer|being sent/)).toHaveCount(0, {
+      timeout: 20_000,
+    });
     const found = await page.request.get(`/api/meetings?q=${encodeURIComponent(topic)}&scope=all`);
     expect((await found.json()).total).toBe(1);
   });

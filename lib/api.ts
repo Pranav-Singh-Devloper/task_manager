@@ -1,30 +1,13 @@
 import type { ValidationIssue } from '@/shared/types';
+import { ApiError, NetworkError } from './api-errors';
 import { reportDatabaseMissing } from './db-missing';
 import { connection, markOffline, markOnline, notFromServer } from './offline/connection';
 import { copyAfterChange, currentCopy, loadCopy } from './offline/copy';
+import { changeOf, type Change } from './offline/changes';
 import { answerLocally, NotKeptOffline } from './offline/local';
+import { queueChange, waitingFor } from './offline/outbox';
 
-/** An error from the server, already in plain language. */
-export class ApiError extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: string,
-    message: string,
-    readonly issues: ValidationIssue[] = [],
-    readonly details: Record<string, unknown> = {},
-  ) {
-    super(message);
-    this.name = 'ApiError';
-  }
-}
-
-/** The connection failed before the server answered. The request may or may not have arrived. */
-export class NetworkError extends Error {
-  constructor() {
-    super('network');
-    this.name = 'NetworkError';
-  }
-}
+export { ApiError, NetworkError } from './api-errors';
 
 interface Options {
   method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
@@ -37,6 +20,8 @@ interface Options {
  */
 const READ_WAIT_WITH_COPY_MS = 5_000;
 const READ_WAIT_MS = 75_000;
+/** A save that can wait on the device waits this long for the server, then is kept on the device instead. */
+const SAVE_WAIT_MS = 20_000;
 
 /** The copy on this device, if this request is one it can answer. */
 async function fromCopy<T>(path: string): Promise<T | undefined> {
@@ -60,6 +45,13 @@ export async function api<T>(path: string, { method = 'GET', body }: Options = {
     if (local !== undefined) return local;
   }
 
+  // A save that can wait on the device: kept there when the server is known to be unreachable, or when earlier
+  // changes to the same meeting or row are still waiting (they must reach the server first, in order).
+  const change = read ? null : changeOf(method, path, body);
+  if (change && (connection() === 'offline' || waitingFor(change))) {
+    return (await queueChange(change)) as T;
+  }
+
   let res: Response;
   try {
     const hasCopy = read && (currentCopy() ?? (await loadCopy())) !== null;
@@ -72,12 +64,14 @@ export async function api<T>(path: string, { method = 'GET', body }: Options = {
       body: body === undefined ? undefined : JSON.stringify(body),
       ...(read
         ? { signal: AbortSignal.timeout(hasCopy ? READ_WAIT_WITH_COPY_MS : READ_WAIT_MS) }
-        : {}),
+        : change
+          ? { signal: AbortSignal.timeout(SAVE_WAIT_MS) }
+          : {}),
     });
   } catch {
-    return unreachable<T>(path, read);
+    return unreachable<T>(path, read, change);
   }
-  if (notFromServer(res)) return unreachable<T>(path, read);
+  if (notFromServer(res)) return unreachable<T>(path, read, change);
   // Any answer from the server itself means it is reachable again.
   markOnline();
 
@@ -116,8 +110,10 @@ export async function api<T>(path: string, { method = 'GET', body }: Options = {
 }
 
 /** The server could not be reached (or only its host's "waking up" page answered). */
-async function unreachable<T>(path: string, read: boolean): Promise<T> {
+async function unreachable<T>(path: string, read: boolean, change: Change | null): Promise<T> {
   markOffline();
+  // If it did reach the server and only the answer was lost, sending it again later is recognised (outbox.ts).
+  if (change) return (await queueChange(change)) as T;
   if (read) {
     const local = await fromCopy<T>(path);
     if (local !== undefined) return local;

@@ -10,7 +10,7 @@ interface Copy {
       name: string;
       settings: { roles: { title_key: string; short_key: string } };
     };
-    rows: { id: string; values: Record<string, unknown> }[];
+    rows: { id: string; rev: number; values: Record<string, unknown> }[];
   }[];
 }
 
@@ -136,4 +136,94 @@ test('signing out leaves nothing of the account on the computer', async ({ page 
   expect(left.copy).toBeNull();
   // The worker may put its icons back; no page or data of the account is left.
   expect(left.names).not.toContain('mm-pages-v1');
+});
+
+/** A long text column of the list, shown on its form: changed in the tests below. */
+async function noteField(page: Page, slug: string) {
+  const meta = (await (await page.request.get(`${h.base}/api/meta`)).json()) as {
+    trackerFields: {
+      category_slug: string;
+      key: string;
+      label: string;
+      type: string;
+      show_in_form: boolean;
+    }[];
+  };
+  return meta.trackerFields.find(
+    (f) => f.category_slug === slug && f.type === 'long_text' && f.show_in_form,
+  )!;
+}
+
+test('a change made with the server down is kept, shown, and sent when it is back', async ({
+  page,
+}) => {
+  const copy = await prepare(page);
+  const list = copy.trackers.find((t) => t.rows.length > 1)!;
+  const row = list.rows[0]!;
+  const note = await noteField(page, list.tracker.slug);
+  const text = `Discussed offline ${Date.now()}`;
+
+  h.setMode('down');
+  await page.goto(`${h.base}/trackers/${list.tracker.slug}/${row.id}`);
+  await expect(banner(page)).toBeVisible();
+  await page.getByLabel(note.label).fill(text);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/trackers/${list.tracker.slug}$`));
+  await expect(page.getByText(/1 change is saved on this computer/)).toBeVisible();
+
+  // Still there after closing and opening the app, with the server still down.
+  await page.goto(`${h.base}/trackers/${list.tracker.slug}/${row.id}`);
+  await expect(page.getByLabel(note.label)).toHaveValue(text);
+  await expect(page.getByText(/1 change is saved on this computer/)).toBeVisible();
+
+  h.setMode('up');
+  await page.getByRole('button', { name: 'Check again' }).click();
+  await expect(page.getByText(/saved on this computer|being sent/)).toHaveCount(0, {
+    timeout: 30_000,
+  });
+  const res = await page.request.get(`${h.base}/api/trackers/${list.tracker.slug}/rows/${row.id}`);
+  expect(
+    ((await res.json()) as { row: { values: Record<string, unknown> } }).row.values[note.key],
+  ).toBe(text);
+});
+
+test('a row changed elsewhere meanwhile is not overwritten without asking', async ({ page }) => {
+  const copy = await prepare(page);
+  const list = copy.trackers.find((t) => t.rows.length > 1)!;
+  const row = list.rows[1]!;
+  const note = await noteField(page, list.tracker.slug);
+  const cookies = await page.context().cookies();
+  const cookie = cookies.map((c) => `${c.name}=${c.value}`).join('; ');
+
+  h.setMode('down');
+  await page.goto(`${h.base}/trackers/${list.tracker.slug}/${row.id}`);
+  await page.getByLabel(note.label).fill('Mine');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/trackers/${list.tracker.slug}$`));
+  await expect(page.getByText(/1 change is saved on this computer/)).toBeVisible();
+
+  // Meanwhile the same row is changed in the Sheet (here: straight on the server).
+  const elsewhere = await fetch(`${h.appBase}/api/trackers/${list.tracker.slug}/rows/${row.id}`, {
+    method: 'PATCH',
+    headers: { cookie, 'x-requested-with': 'mm', 'content-type': 'application/json' },
+    body: JSON.stringify({ rev: row.rev, values: { [note.key]: 'Theirs' } }),
+  });
+  expect(elsewhere.status).toBe(200);
+
+  h.setMode('up');
+  await page.getByRole('button', { name: 'Check again' }).click();
+  const stuck = page.getByRole('region', { name: 'A change that was not sent' });
+  await expect(stuck).toContainText('also changed in your Google Sheet', { timeout: 30_000 });
+  await expect(stuck).toContainText('Yours: Mine');
+  await expect(stuck).toContainText('In the Sheet: Theirs');
+
+  await stuck.getByRole('button', { name: 'Keep mine' }).click();
+  await expect(stuck).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.getByText(/saved on this computer|being sent/)).toHaveCount(0, {
+    timeout: 30_000,
+  });
+  const res = await page.request.get(`${h.base}/api/trackers/${list.tracker.slug}/rows/${row.id}`);
+  expect(
+    ((await res.json()) as { row: { values: Record<string, unknown> } }).row.values[note.key],
+  ).toBe('Mine');
 });

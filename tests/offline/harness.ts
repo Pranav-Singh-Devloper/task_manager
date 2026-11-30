@@ -17,6 +17,8 @@ export type Mode = 'up' | 'down' | 'waking';
 
 export interface Harness {
   base: string;
+  /** The app itself, past the proxy: for changes made "elsewhere" while the browser is offline. */
+  appBase: string;
   setMode: (mode: Mode) => void;
   close: () => Promise<void>;
 }
@@ -99,6 +101,7 @@ export async function startHarness(): Promise<Harness> {
 
   return {
     base,
+    appBase: `http://127.0.0.1:${appPort}`,
     setMode(next) {
       mode = next;
       if (next !== 'waking') {

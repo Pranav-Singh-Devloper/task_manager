@@ -134,11 +134,12 @@ test.describe('creating a meeting', () => {
 });
 
 test.describe('losing the connection or the page', () => {
-  test('a failed save keeps everything, and retrying makes exactly one meeting', async ({
+  test('a save that cannot reach the server waits on this computer and is sent exactly once', async ({
     page,
   }) => {
     const topic = `Flaky ${uid()}`;
     await page.goto('/meetings/new?category=others');
+    await expect(page.getByRole('button', { name: 'Tomorrow' })).toBeVisible();
     await page.getByRole('button', { name: 'Tomorrow' }).click();
     await field(page, 'start_time').fill('09:00');
     await field(page, 'topic').fill(topic);
@@ -148,13 +149,13 @@ test.describe('losing the connection or the page', () => {
       blocked && route.request().method() === 'POST' ? route.abort() : route.continue(),
     );
     await page.getByRole('button', { name: 'Save meeting' }).click();
-    const alert = page.getByRole('alert').filter({ hasText: "We couldn't save." });
-    await expect(alert).toContainText("We couldn't save. Your changes are still here.");
-    await expect(field(page, 'topic')).toHaveValue(topic);
+    // Shown at once, from this computer, and waiting to be sent.
+    await expect(page.getByRole('heading', { name: topic })).toBeVisible();
+    await expect(page.getByText(/1 change is saved on this computer/)).toBeVisible();
 
     blocked = false;
-    await alert.getByRole('button', { name: 'Try again' }).click();
-    await expect(page.getByRole('heading', { name: topic })).toBeVisible();
+    await page.getByRole('button', { name: 'Check again' }).click();
+    await expect(page.getByText(/saved on this computer/)).toHaveCount(0, { timeout: 20_000 });
     const list = await (await page.request.get('/api/meetings?category=others')).json();
     expect(list.meetings.filter((m: { title: string }) => m.title === topic)).toHaveLength(1);
   });

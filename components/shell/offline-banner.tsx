@@ -18,6 +18,7 @@ import {
   refreshInterval,
   subscribeCopy,
 } from '@/lib/offline/copy';
+import { flushOutbox, loadOutbox } from '@/lib/offline/outbox';
 import { warmPages } from '@/lib/offline/pages';
 import { Button } from '../ui/button';
 
@@ -36,8 +37,13 @@ export function OfflineBanner() {
   const [checking, setChecking] = useState(false);
 
   useEffect(() => {
-    void loadCopy()
-      .then(() => (connection() === 'online' ? refreshCopy() : undefined))
+    void Promise.all([loadCopy(), loadOutbox()])
+      // Changes left waiting last time go first, then a fresh copy (which then includes them).
+      .then(() => (connection() === 'online' ? flushOutbox() : 0))
+      .then((sent) => {
+        if (sent > 0) void client.invalidateQueries();
+        return connection() === 'online' ? refreshCopy() : undefined;
+      })
       .then(() => {
         const copy = currentCopy();
         if (copy && connection() === 'online') warmPages(copy);
@@ -49,10 +55,12 @@ export function OfflineBanner() {
       if (document.visibilityState === 'visible' && connection() === 'online') refreshIfOld();
     };
     document.addEventListener('visibilitychange', visible);
-    // Back online: show the server's data again, and take a fresh copy.
+    // Back online: send what is waiting, then show the server's data again and take a fresh copy.
     const off = onReconnect(() => {
-      void client.invalidateQueries();
-      void refreshCopy();
+      void flushOutbox().then(() => {
+        void client.invalidateQueries();
+        void refreshCopy();
+      });
     });
     return () => {
       clearInterval(timer);

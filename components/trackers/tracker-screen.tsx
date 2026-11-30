@@ -11,6 +11,7 @@ import { valueText } from '@/components/meeting/format';
 import { PageTitle } from '@/components/motion';
 import { Button, Chip, FormField, Input, buttonClasses, useToast } from '@/components/ui';
 import { ApiError, api } from '@/lib/api';
+import { connection } from '@/lib/offline/connection';
 import { useMeta, useTrackerRows, type Meta, type TrackerData } from '@/lib/queries';
 import { shiftDate, todayIn } from '@/shared/dates';
 import { currentStage, parseStages } from '@/shared/stages';
@@ -166,6 +167,11 @@ function Loaded({ data, meta }: { data: TrackerData; meta: Meta }) {
       const next = unsaved.current;
       if (!next) return;
       unsaved.current = null;
+      // Offline, or other changes to this list still waiting: it waits on this computer with them.
+      if (connection() === 'offline') {
+        void api(`/trackers/${slugRef.current}/order`, { method: 'PATCH', body: { order: next } });
+        return;
+      }
       void fetch(`/api/trackers/${slugRef.current}/order`, {
         method: 'PATCH',
         keepalive: true,

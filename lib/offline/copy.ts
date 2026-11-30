@@ -15,6 +15,18 @@ let refreshing: Promise<void> | null = null;
 let changeTimer: ReturnType<typeof setTimeout> | null = null;
 let lastFetch = 0;
 const listeners = new Set<() => void>();
+let transform: (copy: OfflineCopy) => OfflineCopy = (c) => c;
+
+/** Changes still waiting to be sent are made again on every fresh copy (lib/offline/outbox.ts). */
+export function setCopyTransform(fn: (copy: OfflineCopy) => OfflineCopy): void {
+  transform = fn;
+}
+
+/** Keeps a copy changed on the device (a change made while the server couldn't be reached). */
+export async function saveCopy(next: OfflineCopy): Promise<void> {
+  set(next);
+  await idbSet(KEY, next);
+}
 
 export const currentCopy = (): OfflineCopy | null => copy;
 
@@ -50,8 +62,7 @@ export function refreshCopy(): Promise<void> {
       if (!res.ok) return;
       const next = (await res.json()) as OfflineCopy;
       if (!next?.meta || !Array.isArray(next.meetings)) return;
-      set(next);
-      await idbSet(KEY, next);
+      await saveCopy(transform(next));
     } catch {
       // try again later
     } finally {

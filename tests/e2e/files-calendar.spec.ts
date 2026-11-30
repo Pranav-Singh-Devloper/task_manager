@@ -9,6 +9,8 @@ const pdf = (name = 'order-sheet.pdf') => ({
 });
 
 async function serious(page: Page) {
+  // Next streams the page title in after a page change; check the page once it has arrived.
+  await expect(page).toHaveTitle(/\S/);
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .analyze();

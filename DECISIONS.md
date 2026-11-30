@@ -247,4 +247,14 @@ The owner's work must not stop when the server is down, the internet is gone, or
 - **Pages open without the server.** The service worker saves one page per kind of screen (`/meetings/[id]`, `/trackers/[slug]/[id]`, …) and shows it after 4 seconds without an answer. The screens read the meeting or row id from the address bar (`components/route-screens.tsx`), not from the server, so one saved page opens any meeting or row, including ones never opened. After each refresh of the copy, the app asks the worker to save each kind of screen ahead of time. Next's `experimental.useOffline` was not used: it only holds a page change until the network returns.
 - **A banner says so.** "Working offline", the time of the copy, a link to his Google Sheet (where the real data always is), and "Check again".
 
-Saving while offline is part 2: for now a save fails with the usual "Your changes are still here" message. Files in Drive, the Trash, history and Admin need the server.
+Files in Drive, the Trash, history and Admin need the server.
+
+## Working offline, part 2: saving while the server can't be reached (requested by the owner's son, 2026-12-01)
+
+These saves now work offline: a list row added, edited (its page or Edit in the list), moved to the Trash, or rows arranged; a meeting added, edited, cancelled or brought back, moved, or marked done with notes and a next date. A save that attaches new files still needs the server.
+
+- **Made on the device first.** `lib/api.ts` recognises these saves (`lib/offline/changes.ts`). When the server is known to be unreachable, or a save gets no answer within 20 seconds, the change is checked with the server's own rules (`shared/validation.ts`), so a form with problems says so at once in the same words, then made on the device copy and returned in the server's shape. Screens need no changes. A test checks that what the device shows equals what the server then makes, for every kind of change.
+- **Sent in order** (`lib/offline/outbox.ts`, kept in IndexedDB) when the server answers again, on reconnect, on start, or at once if it is reachable. One window sends at a time (Web Locks). A later change to the same row or meeting waits behind earlier ones and is sent with the revision the server gave the earlier one. Fresh copies from the server get the waiting changes made again, so they never vanish from the screen.
+- **Never twice.** New rows and meetings already carry their permanent id, so the server makes them once. A change whose answer was lost is recognised: on a "changed elsewhere" answer, the server's version is read, and if it already holds the change, it is done.
+- **Never over someone else's change without asking.** If the row or meeting was changed in the Sheet meanwhile, the change waits in a panel showing "Yours" and "In the Sheet" for each value, with **Keep mine** (sent over the newer version, only the values he changed) or **Keep the Sheet's**. A change the server refuses (e.g. the row was deleted) is shown with the server's reason and can be removed.
+- **Signing out** with changes still waiting asks first, because sign-out removes everything of the account from the computer.

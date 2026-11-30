@@ -28,9 +28,7 @@ describe('the copy kept on the device', () => {
     expect(new Date(copy.at).getTime()).toBeGreaterThan(0);
     expect(copy.meetings.length).toBeGreaterThan(5);
     expect(copy.meetings.every((m) => !m.deleted_at)).toBe(true);
-    expect(copy.trackers.map((t) => t.tracker.slug)).toEqual(
-      copy.meta.trackers.map((t) => t.slug),
-    );
+    expect(copy.trackers.map((t) => t.tracker.slug)).toEqual(copy.meta.trackers.map((t) => t.slug));
     expect(copy.trackers.flatMap((t) => t.rows).every((r) => !r.deleted_at)).toBe(true);
   });
 
