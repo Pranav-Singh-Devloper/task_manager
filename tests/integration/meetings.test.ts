@@ -40,14 +40,19 @@ async function rowsOf(f: Fixture, tab: string) {
 describe('create', () => {
   it('saves a CCIE meeting with everything the app fills in', async () => {
     const { f, meetings } = await setup();
-    const { meeting, existing, undoToken } = await make(meetings);
+    // Well ahead, so it is still upcoming (and goes to the calendar) whatever day the tests run.
+    const { meeting, existing, undoToken } = await make(
+      meetings,
+      'ccie',
+      ccie({ date: '2030-12-02' }),
+    );
 
     expect(existing).toBe(false);
     expect(undoToken).toBeTruthy();
     expect(meeting.rev).toBe(1);
     expect(meeting.title).toBe('CCIE — NH-44 Four Laning (C-101)');
     expect(meeting.values).toMatchObject({
-      date: '2026-12-01',
+      date: '2030-12-02',
       start_time: '10:30',
       end_time: '11:30',
       meeting_status: 'Scheduled',

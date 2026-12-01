@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { FieldControl } from '@/components/meeting/field-control';
 import { valueText } from '@/components/meeting/format';
 import { PageTitle } from '@/components/motion';
-import { Button, Chip, FormField, Input, buttonClasses, useToast } from '@/components/ui';
+import { Button, Chip, FormField, Input, Select, buttonClasses, useToast } from '@/components/ui';
 import { ApiError, api } from '@/lib/api';
 import { connection } from '@/lib/offline/connection';
 import { useMeta, useTrackerRows, type Meta, type TrackerData } from '@/lib/queries';
@@ -20,13 +20,20 @@ import {
   matchesPreset,
   matchesSearch,
   trackerKpis,
-  isClosed,
   rowName,
   type Breakdown,
   type Preset,
   type TrackerRow,
 } from '@/shared/trackerKpis';
-import type { FieldDef, TrackerDef } from '@/shared/types';
+import {
+  mineOrder,
+  sortKind,
+  sortRows,
+  sortableFields,
+  type SortBy,
+  type SortDir,
+} from '@/shared/trackerSort';
+import type { FieldDef, TrackerDef, TrackerRoles } from '@/shared/types';
 import { NOT_EDITABLE } from '@/shared/validation';
 import { KpiTiles, num } from './kpi-tiles';
 
@@ -114,25 +121,45 @@ function Loaded({ data, meta }: { data: TrackerData; meta: Meta }) {
   const [localOrder, setLocalOrder] = useState<string[] | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const order = localOrder ?? tracker.settings.order ?? [];
-  const byDate = (a: TrackerRow, b: TrackerRow) => {
-    const ca = isClosed(a, roles) ? 1 : 0;
-    const cb = isClosed(b, roles) ? 1 : 0;
-    if (ca !== cb) return ca - cb;
-    const da = text(a.values[roles.due_key]) || '9999';
-    const db = text(b.values[roles.due_key]) || '9999';
-    if (da !== db) return da < db ? -1 : 1;
-    return (Number(a.values.sr_no) || 0) - (Number(b.values.sr_no) || 0);
-  };
-  const position = new Map(order.map((id, i) => [id, i]));
-  const arranged = (a: TrackerRow, b: TrackerRow) => {
-    const ia = position.get(a.id);
-    const ib = position.get(b.id);
-    if (ia !== undefined && ib !== undefined) return ia - ib;
-    if (ia !== undefined) return -1;
-    if (ib !== undefined) return 1;
-    return byDate(a, b);
-  };
 
+  // ---- sort: a view choice, kept in the address and remembered for this list on this computer. It never changes
+  // the owner's own order, which stays one choice away ("My order").
+  const sortKey = `mm.sort.${tracker.slug}`;
+  const remembered = (() => {
+    try {
+      return JSON.parse(localStorage.getItem(sortKey) ?? 'null') as {
+        by?: string;
+        dir?: string;
+      } | null;
+    } catch {
+      return null;
+    }
+  })();
+  const sortable = sortableFields(fields);
+  const validBy = (by: string | null | undefined): by is SortBy =>
+    !!by &&
+    (by === 'mine' || by === 'usual' || by === 'name' || sortable.some((f) => f.key === by));
+  const wantedBy = params.get('sort') ?? remembered?.by;
+  const sortBy: SortBy = arranging
+    ? 'mine'
+    : validBy(wantedBy)
+      ? wantedBy
+      : order.length > 0
+        ? 'mine'
+        : 'usual';
+  const sortDir: SortDir = (params.get('dir') ?? remembered?.dir) === 'desc' ? 'desc' : 'asc';
+  const setSort = (by: SortBy, dir: SortDir = 'asc') => {
+    try {
+      localStorage.setItem(sortKey, JSON.stringify({ by, dir }));
+    } catch {
+      // remembered for this visit only
+    }
+    setParams({ sort: by, dir: by === 'mine' || by === 'usual' ? null : dir });
+  };
+  const arranged = mineOrder(order, roles);
+
+  // Each move while arranging can be taken back, one at a time.
+  const [history, setHistory] = useState<string[][]>([]);
   // Several moves in a row are saved once, so Google's write limit is not reached. "Done arranging" and leaving the
   // page save at once.
   const unsaved = useRef<string[] | null>(null);
@@ -193,18 +220,27 @@ function Loaded({ data, meta }: { data: TrackerData; meta: Meta }) {
     const at = rest.indexOf(target);
     if (at < 0) return;
     rest.splice(after ? at + 1 : at, 0, id);
+    setHistory((h) => [...h, all]);
     saveOrder(rest);
   }
 
-  const shown = data.rows
+  function undoMove() {
+    const previous = history[history.length - 1];
+    if (!previous) return;
+    setHistory((h) => h.slice(0, -1));
+    saveOrder(previous);
+    toast.show({ message: t('moveUndone') });
+  }
+
+  const found = data.rows
     .filter((r) => matchesPreset(r, filters.show, { roles, today, days: filters.days }))
     .filter((r) => !filters.group || text(r.values[roles.group_key]) === filters.group)
     .filter((r) => !filters.field || text(r.values[filters.field]) === (filters.value ?? ''))
     .filter(
       (r) => filters.state === undefined || (nowAt(r, roles.stages_key) ?? '') === filters.state,
     )
-    .filter((r) => matchesSearch(r, fields, filters.q))
-    .sort(arranged);
+    .filter((r) => matchesSearch(r, fields, filters.q));
+  const shown = sortRows(found, { by: sortBy, dir: sortDir, fields, roles, order });
 
   const active: string[] = [];
   if (filters.show !== 'all')
@@ -300,6 +336,8 @@ function Loaded({ data, meta }: { data: TrackerData; meta: Meta }) {
                 aria-pressed={arranging}
                 onClick={() => {
                   if (arranging) flushOrder();
+                  // Arranging is done on the owner's order, and the list then shows it.
+                  else if (sortBy !== 'mine') setSort('mine');
                   setArranging((a) => !a);
                 }}
                 variant={arranging ? 'primary' : 'outline'}
@@ -307,16 +345,18 @@ function Loaded({ data, meta }: { data: TrackerData; meta: Meta }) {
                 {arranging ? t('arrangeDone') : t('arrange')}
               </Button>
             )}
-            {order.length > 0 && (
-              <Button onClick={() => saveOrder([], true)}>
-                {roles.due_key
-                  ? t('sortByDate', {
-                      column: fields.find((f) => f.key === roles.due_key)?.label ?? '',
-                    })
-                  : t('sortUsual')}
-              </Button>
-            )}
+            {arranging && history.length > 0 && <Button onClick={undoMove}>{t('undoMove')}</Button>}
           </div>
+          {!arranging && data.rows.length > 1 && (
+            <SortControls
+              by={sortBy}
+              dir={sortDir}
+              fields={sortable}
+              roles={roles}
+              hasOrder={order.length > 0}
+              onChange={setSort}
+            />
+          )}
           {arranging && <p role="status">{t('arrangeHint')}</p>}
           {shown.length === 0 ? (
             <p className="rounded-2xl border-ui border-soft bg-surface p-4">
@@ -332,6 +372,7 @@ function Loaded({ data, meta }: { data: TrackerData; meta: Meta }) {
               words={words}
               arranging={arranging}
               onMove={move}
+              sort={arranging ? null : { by: sortBy, dir: sortDir, onChange: setSort }}
             />
           )}
         </section>
@@ -342,6 +383,74 @@ function Loaded({ data, meta }: { data: TrackerData; meta: Meta }) {
           ))}
         </aside>
       </div>
+    </div>
+  );
+}
+
+/** "Length (km)": the unit goes in the heading once, not after every figure. */
+const withUnit = (f: FieldDef) => (f.unit ? `${f.label} (${f.unit})` : f.label);
+
+/** Sort by: the owner's order, the usual order, or any column, each way round in words that fit the column. */
+function SortControls({
+  by,
+  dir,
+  fields,
+  roles,
+  hasOrder,
+  onChange,
+}: {
+  by: SortBy;
+  dir: SortDir;
+  fields: FieldDef[];
+  roles: TrackerRoles;
+  hasOrder: boolean;
+  onChange: (by: SortBy, dir: SortDir) => void;
+}) {
+  const t = useTranslations('trackers');
+  const due = fields.find((f) => f.key === roles.due_key);
+  const nameField = fields.find((f) => f.key === (roles.short_key || roles.title_key));
+  const options = [
+    ...(hasOrder || by === 'mine' ? [{ value: 'mine', label: t('sortMine') }] : []),
+    {
+      value: 'usual',
+      label: due ? t('sortUsualBy', { column: due.label }) : t('sortUsual'),
+    },
+    { value: 'name', label: nameField?.label ?? t('sortName') },
+    ...fields
+      .filter((f) => f.key !== roles.title_key && f.key !== roles.short_key)
+      .map((f) => ({ value: f.key, label: withUnit(f) })),
+  ];
+  const field = fields.find((f) => f.key === by);
+  const kind = by === 'name' ? 'text' : field ? sortKind(field.type) : null;
+  const words = (d: SortDir) => t(`sortDir_${kind ?? 'text'}_${d}` as 'sortDir_text_asc');
+  return (
+    <div className="flex flex-wrap items-end gap-3">
+      <div className="min-w-[14rem]">
+        <FormField name="sort" label={t('sortLabel')}>
+          {(c) => (
+            <Select
+              id={c.id}
+              value={by}
+              options={options}
+              onChange={(e) => onChange(e.target.value, 'asc')}
+            />
+          )}
+        </FormField>
+      </div>
+      {kind && (
+        <div role="group" aria-label={t('sortDirLabel')} className="flex gap-2">
+          {(['asc', 'desc'] as const).map((d) => (
+            <Button
+              key={d}
+              aria-pressed={dir === d}
+              variant={dir === d ? 'primary' : 'outline'}
+              onClick={() => onChange(by, d)}
+            >
+              {words(d)}
+            </Button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -359,6 +468,7 @@ function RowList({
   words,
   arranging,
   onMove,
+  sort,
 }: {
   tracker: TrackerDef;
   fields: FieldDef[];
@@ -368,14 +478,37 @@ function RowList({
   words: { yes: string; no: string };
   arranging: boolean;
   onMove: (id: string, target: string, after: boolean) => void;
+  /** Click a heading to sort by it, and again to turn it round. Not while arranging. */
+  sort: { by: SortBy; dir: SortDir; onChange: (by: SortBy, dir: SortDir) => void } | null;
 }) {
   const t = useTranslations('trackers');
   const roles = tracker.settings.roles;
   const [editing, setEditing] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const titleOf = (r: TrackerRow) => rowName(r.values, roles) || t('untitled');
+  // The unit (km, ₹ Cr) is in the column heading, so each cell shows the figure alone.
   const cell = (f: FieldDef, r: TrackerRow) =>
-    valueText(f, r.values[f.key] ?? null, meta.settings, words) ?? '—';
+    valueText({ ...f, unit: '' }, r.values[f.key] ?? null, meta.settings, words) ?? '—';
+  const heading = (f: FieldDef) => withUnit(f);
+  const sortable = (key: string, type: FieldDef['type'] | 'name') =>
+    sort && (type === 'name' || sortKind(type) !== null) ? key : null;
+  const headingCell = (key: string, label: string, type: FieldDef['type'] | 'name') => {
+    const by = sortable(key, type);
+    const current = sort && sort.by === key;
+    if (!by || !sort) return label;
+    return (
+      <button
+        type="button"
+        className="inline-flex min-h-tap items-center gap-1 font-semibold underline-offset-4 hover:underline"
+        onClick={() => sort.onChange(key, current && sort.dir === 'asc' ? 'desc' : 'asc')}
+      >
+        {label}
+        {current && <span aria-hidden="true">{sort.dir === 'asc' ? '▲' : '▼'}</span>}
+      </button>
+    );
+  };
+  const ariaSort = (key: string): 'ascending' | 'descending' | undefined =>
+    sort && sort.by === key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined;
   const href = (r: TrackerRow) => `/trackers/${tracker.slug}/${r.id}`;
   const titleLabel =
     fields.find((f) => f.key === (roles.short_key || roles.title_key))?.label ?? '';
@@ -448,7 +581,7 @@ function RowList({
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
               {columns.map((f) => (
                 <div key={f.key} className="contents">
-                  <dt className="font-semibold">{f.label}</dt>
+                  <dt className="font-semibold">{heading(f)}</dt>
                   <dd className={clsx('break-words', f.type === 'long_text' && 'line-clamp-3')}>
                     {cell(f, r)}
                   </dd>
@@ -484,12 +617,17 @@ function RowList({
                   {t('orderColumn')}
                 </th>
               )}
-              <th scope="col" className="px-4 py-2 font-semibold">
-                {titleLabel}
+              <th scope="col" aria-sort={ariaSort('name')} className="px-4 py-2 font-semibold">
+                {headingCell('name', titleLabel, 'name')}
               </th>
               {columns.map((f) => (
-                <th key={f.key} scope="col" className="px-4 py-2 font-semibold">
-                  {f.label}
+                <th
+                  key={f.key}
+                  scope="col"
+                  aria-sort={ariaSort(f.key)}
+                  className="whitespace-nowrap px-4 py-2 font-semibold"
+                >
+                  {headingCell(f.key, heading(f), f.type)}
                 </th>
               ))}
               {/* Edit stays in view at the right edge when a wide table scrolls sideways. */}

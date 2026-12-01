@@ -258,3 +258,9 @@ These saves now work offline: a list row added, edited (its page or Edit in the 
 - **Never twice.** New rows and meetings already carry their permanent id, so the server makes them once. A change whose answer was lost is recognised: on a "changed elsewhere" answer, the server's version is read, and if it already holds the change, it is done.
 - **Never over someone else's change without asking.** If the row or meeting was changed in the Sheet meanwhile, the change waits in a panel showing "Yours" and "In the Sheet" for each value, with **Keep mine** (sent over the newer version, only the values he changed) or **Keep the Sheet's**. A change the server refuses (e.g. the row was deleted) is shown with the server's reason and can be removed.
 - **Signing out** with changes still waiting asks first, because sign-out removes everything of the account from the computer.
+
+## Sorting lists without losing the owner's order, and units in headings (requested by the owner, 2026-12-01)
+
+The owner arranged a list by hand, then pressed "Sort by BDD again", which deleted his order, and he had to arrange it all again. Sorting is now only a way of looking at the list (`shared/trackerSort.ts`): **Sort by** offers "My order (as arranged)", "Unfinished first, then BDD", the name, and every column that can be sorted, each either way in words that fit (Earliest/Latest first, Smallest/Largest first, A to Z/Z to A). On a computer a column heading sorts too. Blanks always go last. The choice is kept in the address and remembered for each list on that computer; it never changes the saved order, which stays one choice away. While arranging, **Undo last move** takes moves back one at a time.
+
+Units (km, ₹ Cr) are now in the column heading, "Length (km)", and each cell shows the figure alone.

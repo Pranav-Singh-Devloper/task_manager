@@ -270,7 +270,7 @@ test.describe('changing a list in place', () => {
     expect(tracker.slug).toBeTruthy();
   });
 
-  test('rows are arranged in the owner’s order, kept after a reload, and sorted by date again', async ({
+  test('rows are arranged in the owner’s order, kept after a reload, and a sort never loses it', async ({
     page,
   }) => {
     await freshList(page, [
@@ -285,14 +285,10 @@ test.describe('changing a list in place', () => {
       'Third by date',
     ]);
     await page.getByRole('button', { name: 'Arrange rows' }).click();
-    await page
-      .getByRole('button', { name: 'Move Third by date up' })
-      .locator('visible=true')
-      .click();
-    await page
-      .getByRole('button', { name: 'Move Third by date up' })
-      .locator('visible=true')
-      .click();
+    const up = () =>
+      page.getByRole('button', { name: 'Move Third by date up' }).locator('visible=true').click();
+    await up();
+    await up();
     await expect(rowLinks(page, slug)).toHaveText([
       'Third by date',
       'First by date',
@@ -301,10 +297,26 @@ test.describe('changing a list in place', () => {
     await expect(
       page.getByRole('button', { name: 'Move Third by date up' }).locator('visible=true'),
     ).toBeDisabled();
+
+    // A move made by mistake is taken back, one at a time.
+    await page
+      .getByRole('button', { name: 'Move First by date down' })
+      .locator('visible=true')
+      .click();
+    await expect(rowLinks(page, slug)).toHaveText([
+      'Third by date',
+      'Second by date',
+      'First by date',
+    ]);
+    await page.getByRole('button', { name: 'Undo last move' }).click();
+    await expect(rowLinks(page, slug)).toHaveText([
+      'Third by date',
+      'First by date',
+      'Second by date',
+    ]);
     await page.getByRole('button', { name: 'Done arranging' }).click();
 
     // Saved for everyone: still in that order after a reload.
-    await expect(page.getByRole('button', { name: 'Sort by Bid due again' })).toBeVisible();
     await expect
       .poll(
         async () => {
@@ -316,12 +328,87 @@ test.describe('changing a list in place', () => {
       )
       .toEqual(['Third by date', 'First by date', 'Second by date']);
 
-    await page.getByRole('button', { name: 'Sort by Bid due again' }).click();
+    // Sorting by the date shows the date order, and the owner's order is still one choice away.
+    await page.getByLabel('Sort by').selectOption({ label: 'Unfinished first, then Bid due' });
     await expect(rowLinks(page, slug)).toHaveText([
       'First by date',
       'Second by date',
       'Third by date',
     ]);
+    await page.getByLabel('Sort by').selectOption({ label: 'My order (as arranged)' });
+    await expect(rowLinks(page, slug)).toHaveText([
+      'Third by date',
+      'First by date',
+      'Second by date',
+    ]);
+  });
+
+  test('any column sorts either way, blanks last, and units sit in the heading only', async ({
+    page,
+  }) => {
+    const tracker = await freshList(page, [
+      { name: 'Short road', date: '2030-05-01' },
+      { name: 'Long road', date: '2030-01-01' },
+      { name: 'No length yet', date: '2030-03-01' },
+    ]);
+    const headers = { 'X-Requested-With': 'mm' };
+    await page.request.post('/api/admin/fields', {
+      headers,
+      data: {
+        category: tracker.slug,
+        label: 'Length',
+        type: 'number',
+        unit: 'km',
+        show_in_table: true,
+      },
+    });
+    const rows = (await (await page.request.get(`/api/trackers/${tracker.slug}/rows`)).json()) as {
+      rows: { id: string; rev: number; values: { name: string } }[];
+    };
+    for (const [name, km] of [
+      ['Short road', 12.5],
+      ['Long road', 222],
+    ] as const) {
+      const r = rows.rows.find((x) => x.values.name === name)!;
+      await page.request.patch(`/api/trackers/${tracker.slug}/rows/${r.id}`, {
+        headers,
+        data: { rev: r.rev, values: { length: km } },
+      });
+    }
+    await openList(page, tracker.slug, tracker.name);
+
+    await page.getByLabel('Sort by').selectOption({ label: 'Length (km)' });
+    await expect(rowLinks(page, tracker.slug)).toHaveText([
+      'Short road',
+      'Long road',
+      'No length yet',
+    ]);
+    await page.getByRole('button', { name: 'Largest first' }).click();
+    await expect(rowLinks(page, tracker.slug)).toHaveText([
+      'Long road',
+      'Short road',
+      'No length yet',
+    ]);
+
+    await page.getByLabel('Sort by').selectOption({ label: 'Bid due' });
+    await expect(page.getByRole('button', { name: 'Earliest first' })).toBeVisible();
+    await expect(rowLinks(page, tracker.slug)).toHaveText([
+      'Long road',
+      'No length yet',
+      'Short road',
+    ]);
+
+    // On a computer, a heading sorts too, and says which way.
+    const table = page.locator('table:visible');
+    if (await table.count()) {
+      await table.getByRole('button', { name: 'Length (km)' }).click();
+      await expect(table.getByRole('columnheader', { name: /Length \(km\)/ })).toHaveAttribute(
+        'aria-sort',
+        'ascending',
+      );
+      await expect(table.getByRole('cell', { name: '222', exact: true })).toBeVisible();
+      await expect(table.getByText('222 km')).toHaveCount(0);
+    }
   });
 });
 
