@@ -264,3 +264,13 @@ These saves now work offline: a list row added, edited (its page or Edit in the 
 The owner arranged a list by hand, then pressed "Sort by BDD again", which deleted his order, and he had to arrange it all again. Sorting is now only a way of looking at the list (`shared/trackerSort.ts`): **Sort by** offers "My order (as arranged)", "Unfinished first, then BDD", the name, and every column that can be sorted, each either way in words that fit (Earliest/Latest first, Smallest/Largest first, A to Z/Z to A). On a computer a column heading sorts too. Blanks always go last. The choice is kept in the address and remembered for each list on that computer; it never changes the saved order, which stays one choice away. While arranging, **Undo last move** takes moves back one at a time.
 
 Units (km, ₹ Cr) are now in the column heading, "Length (km)", and each cell shows the figure alone.
+
+## Room for the tables (requested by the owner, 2026-12-02)
+
+The owner wants as much of a table on the screen as possible. Three switches, each remembered on the device like the text size (a cookie the server reads, and a data attribute on `<html>` that the CSS follows, so the page never flashes):
+
+- **Hide the menu** (« at the top of the left menu, computer only). The table then uses the whole width; the Menu button opens the menu over the page, as on a phone, with "Keep the menu open at the side" to bring it back.
+- **Hide the numbers** on a list: the tiles, the target and the breakdowns fold into one line of small links beside the list's name. The breakdowns no longer sit in a column beside the table; when shown they are under the tiles.
+- **Compact rows** on a list and on the meetings table: less space around each row, one line per name. Buttons and links stay at least 32 px tall.
+
+Search, Sort by, Arrange rows, Compact rows and the count share one row. Lists and the meetings table are no longer held to 1,200 px wide. On a 1440 × 900 screen with all three on, the Award Plan table starts about 200 px from the top instead of 565.

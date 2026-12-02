@@ -38,7 +38,7 @@ test.describe('navigation', () => {
     await expect(nav.getByRole('link', { name: 'Admin' })).toBeVisible();
     await expect(nav.getByRole('link', { name: 'Settings' })).toBeVisible();
     await expect(nav.getByRole('link', { name: 'Meetings', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Menu' })).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Menu', exact: true })).toBeHidden();
     const box = await page.locator('aside').boundingBox();
     expect(box?.width).toBe(272);
   });
@@ -84,7 +84,7 @@ test.describe('navigation', () => {
     await expect(page.locator('aside')).toBeHidden();
     await expect(page.getByRole('link', { name: '+ New meeting' })).toBeVisible();
 
-    await page.getByRole('button', { name: 'Menu' }).click();
+    await page.getByRole('button', { name: 'Menu', exact: true }).click();
     const drawer = page.getByRole('dialog');
     await expect(drawer.getByRole('link', { name: 'Settings' })).toBeVisible();
     await drawer.getByRole('link', { name: 'Settings' }).click();

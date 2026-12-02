@@ -153,9 +153,11 @@ test.describe('losing the connection or the page', () => {
     await expect(page.getByRole('heading', { name: topic })).toBeVisible();
     await expect(page.getByText(/1 change is saved on this computer/)).toBeVisible();
 
+    // Reachable again: the app checks by itself (every 15 seconds) and sends what waited.
     blocked = false;
-    await page.getByRole('button', { name: 'Check again' }).click();
-    await expect(page.getByText(/saved on this computer/)).toHaveCount(0, { timeout: 20_000 });
+    await expect(page.getByText(/saved on this computer|being sent/)).toHaveCount(0, {
+      timeout: 45_000,
+    });
     const list = await (await page.request.get('/api/meetings?category=others')).json();
     expect(list.meetings.filter((m: { title: string }) => m.title === topic)).toHaveLength(1);
   });

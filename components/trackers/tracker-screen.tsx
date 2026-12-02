@@ -35,7 +35,9 @@ import {
 } from '@/shared/trackerSort';
 import type { FieldDef, TrackerDef, TrackerRoles } from '@/shared/types';
 import { NOT_EDITABLE } from '@/shared/validation';
-import { KpiTiles, num } from './kpi-tiles';
+import { KpiGlance, KpiTiles, num } from './kpi-tiles';
+import { usePreferences } from '../preferences';
+import { CompactRowsButton } from '../shell/compact-rows-button';
 
 /** /trackers/[slug]: the tracker's numbers, a breakdown, and its rows, all on one screen where it fits. */
 export function TrackerScreen({ slug }: { slug: string }) {
@@ -91,6 +93,7 @@ function nowAt(row: TrackerRow, key: string): string | null {
 function Loaded({ data, meta }: { data: TrackerData; meta: Meta }) {
   const t = useTranslations('trackers');
   const common = useTranslations('common');
+  const { layout, setLayout } = usePreferences();
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -273,80 +276,63 @@ function Loaded({ data, meta }: { data: TrackerData; meta: Meta }) {
       f.key !== 'sr_no',
   );
 
+  const summaryShown = layout.summary === 'shown';
+
   return (
-    <div className="flex flex-col gap-4 pb-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="flex flex-col gap-3 pb-6">
+      <div className="flex flex-wrap items-center gap-3">
         <PageTitle>{tracker.name}</PageTitle>
-        <Link href={`/trackers/${tracker.slug}/new`} className={buttonClasses('primary')}>
-          {t('add', { item: tracker.item_name })}
-        </Link>
+        {/* Folded away, the numbers sit on one line beside the name. */}
+        <KpiGlance
+          slug={tracker.slug}
+          kpis={kpis}
+          className="hidden [[data-summary=hidden]_&]:flex"
+        />
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {/* The numbers and breakdowns fold into one line, for more of the table on the screen. */}
+          <Button
+            aria-expanded={summaryShown}
+            aria-controls="list-summary"
+            onClick={() => setLayout('summary', summaryShown ? 'hidden' : 'shown')}
+          >
+            {summaryShown ? t('summaryHide') : t('summaryShow')}
+          </Button>
+          <Link href={`/trackers/${tracker.slug}/new`} className={buttonClasses('primary')}>
+            {t('add', { item: tracker.item_name })}
+          </Link>
+        </div>
       </div>
 
-      <KpiTiles slug={tracker.slug} kpis={kpis} />
-      {tracker.kind === 'award' && <AwardTarget tracker={tracker} />}
+      <section
+        id="list-summary"
+        aria-label={t('summaryLabel')}
+        className="flex flex-col gap-3 [[data-summary=hidden]_&]:hidden"
+      >
+        <KpiTiles slug={tracker.slug} kpis={kpis} />
+        {tracker.kind === 'award' && <AwardTarget tracker={tracker} />}
+        {kpis.breakdowns.length > 0 && (
+          <div className="grid items-start gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {kpis.breakdowns.map((b) => (
+              <BreakdownCard key={b.id} slug={tracker.slug} breakdown={b} fields={fields} />
+            ))}
+          </div>
+        )}
+      </section>
 
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_17rem]">
-        <section aria-labelledby="list-heading" className="flex min-w-0 flex-col gap-3">
-          <h2 id="list-heading" className="sr-only">
-            {t('listCaption', { name: tracker.name })}
-          </h2>
-          <div className="flex flex-wrap items-end gap-3">
-            <div className="min-w-[14rem] flex-1">
-              <FormField name="q" label={t('searchLabel', { name: tracker.name })}>
-                {(c) => (
-                  <Input
-                    id={c.id}
-                    type="search"
-                    defaultValue={filters.q}
-                    placeholder={t('searchPlaceholder')}
-                    onChange={(e) => setParams({ q: e.target.value })}
-                  />
-                )}
-              </FormField>
-            </div>
-          </div>
-          {active.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2" role="status">
-              <span className="font-semibold">{t('showingLabel')}</span>
-              {active.map((a) => (
-                <Chip key={a}>{a}</Chip>
-              ))}
-              <Button
-                onClick={() =>
-                  setParams({
-                    show: null,
-                    days: null,
-                    group: null,
-                    field: null,
-                    value: null,
-                    state: null,
-                  })
-                }
-              >
-                {t('showAll')}
-              </Button>
-            </div>
-          )}
-          <div className="flex flex-wrap items-center gap-3">
-            <p className="text-muted">
-              {t('count', { shown: shown.length, total: data.rows.length })}
-            </p>
-            {data.rows.length > 1 && (
-              <Button
-                aria-pressed={arranging}
-                onClick={() => {
-                  if (arranging) flushOrder();
-                  // Arranging is done on the owner's order, and the list then shows it.
-                  else if (sortBy !== 'mine') setSort('mine');
-                  setArranging((a) => !a);
-                }}
-                variant={arranging ? 'primary' : 'outline'}
-              >
-                {arranging ? t('arrangeDone') : t('arrange')}
-              </Button>
-            )}
-            {arranging && history.length > 0 && <Button onClick={undoMove}>{t('undoMove')}</Button>}
-          </div>
+      <section aria-labelledby="list-heading" className="flex min-w-0 flex-col gap-3">
+        <h2 id="list-heading" className="sr-only">
+          {t('listCaption', { name: tracker.name })}
+        </h2>
+        {/* One row of tools: search, sort, arrange, compact rows. */}
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            type="search"
+            aria-label={t('searchLabel', { name: tracker.name })}
+            className="min-w-[12rem] flex-1 basis-56"
+            defaultValue={filters.q}
+            placeholder={t('searchLabel', { name: tracker.name })}
+            onChange={(e) => setParams({ q: e.target.value })}
+          />
           {!arranging && data.rows.length > 1 && (
             <SortControls
               by={sortBy}
@@ -357,32 +343,67 @@ function Loaded({ data, meta }: { data: TrackerData; meta: Meta }) {
               onChange={setSort}
             />
           )}
-          {arranging && <p role="status">{t('arrangeHint')}</p>}
-          {shown.length === 0 ? (
-            <p className="rounded-2xl border-ui border-soft bg-surface p-4">
-              {data.rows.length === 0 ? t('empty') : t('emptyFiltered')}
-            </p>
-          ) : (
-            <RowList
-              tracker={tracker}
-              fields={fields}
-              columns={columns}
-              rows={shown}
-              meta={meta}
-              words={words}
-              arranging={arranging}
-              onMove={move}
-              sort={arranging ? null : { by: sortBy, dir: sortDir, onChange: setSort }}
-            />
+          {data.rows.length > 1 && (
+            <Button
+              aria-pressed={arranging}
+              onClick={() => {
+                if (arranging) flushOrder();
+                // Arranging is done on the owner's order, and the list then shows it.
+                else if (sortBy !== 'mine') setSort('mine');
+                setArranging((a) => !a);
+              }}
+              variant={arranging ? 'primary' : 'outline'}
+            >
+              {arranging ? t('arrangeDone') : t('arrange')}
+            </Button>
           )}
-        </section>
-
-        <aside className="flex flex-col gap-4">
-          {kpis.breakdowns.map((b) => (
-            <BreakdownCard key={b.id} slug={tracker.slug} breakdown={b} fields={fields} />
-          ))}
-        </aside>
-      </div>
+          {arranging && history.length > 0 && <Button onClick={undoMove}>{t('undoMove')}</Button>}
+          <CompactRowsButton />
+          <p className="text-muted">
+            {t('count', { shown: shown.length, total: data.rows.length })}
+          </p>
+        </div>
+        {active.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2" role="status">
+            <span className="font-semibold">{t('showingLabel')}</span>
+            {active.map((a) => (
+              <Chip key={a}>{a}</Chip>
+            ))}
+            <Button
+              onClick={() =>
+                setParams({
+                  show: null,
+                  days: null,
+                  group: null,
+                  field: null,
+                  value: null,
+                  state: null,
+                })
+              }
+            >
+              {t('showAll')}
+            </Button>
+          </div>
+        )}
+        {arranging && <p role="status">{t('arrangeHint')}</p>}
+        {shown.length === 0 ? (
+          <p className="rounded-2xl border-ui border-soft bg-surface p-4">
+            {data.rows.length === 0 ? t('empty') : t('emptyFiltered')}
+          </p>
+        ) : (
+          <RowList
+            tracker={tracker}
+            fields={fields}
+            columns={columns}
+            rows={shown}
+            meta={meta}
+            words={words}
+            arranging={arranging}
+            onMove={move}
+            sort={arranging ? null : { by: sortBy, dir: sortDir, onChange: setSort }}
+          />
+        )}
+      </section>
     </div>
   );
 }
@@ -424,21 +445,19 @@ function SortControls({
   const kind = by === 'name' ? 'text' : field ? sortKind(field.type) : null;
   const words = (d: SortDir) => t(`sortDir_${kind ?? 'text'}_${d}` as 'sortDir_text_asc');
   return (
-    <div className="flex flex-wrap items-end gap-3">
-      <div className="min-w-[14rem]">
-        <FormField name="sort" label={t('sortLabel')}>
-          {(c) => (
-            <Select
-              id={c.id}
-              value={by}
-              options={options}
-              onChange={(e) => onChange(e.target.value, 'asc')}
-            />
-          )}
-        </FormField>
-      </div>
+    <div className="flex flex-wrap items-center gap-2">
+      <label htmlFor="list-sort" className="font-semibold">
+        {t('sortLabel')}
+      </label>
+      <Select
+        id="list-sort"
+        className="!min-h-tap !py-1"
+        value={by}
+        options={options}
+        onChange={(e) => onChange(e.target.value, 'asc')}
+      />
       {kind && (
-        <div role="group" aria-label={t('sortDirLabel')} className="flex gap-2">
+        <div role="group" aria-label={t('sortDirLabel')} className="flex gap-1">
           {(['asc', 'desc'] as const).map((d) => (
             <Button
               key={d}
@@ -513,7 +532,9 @@ function RowList({
   const titleLabel =
     fields.find((f) => f.key === (roles.short_key || roles.title_key))?.label ?? '';
   // A long name is cut to two lines here; the whole of it is on the row's page.
-  const name = (r: TrackerRow) => <span className="line-clamp-2">{titleOf(r)}</span>;
+  const name = (r: TrackerRow) => (
+    <span className="line-clamp-2 [[data-rows=compact]_&]:line-clamp-1">{titleOf(r)}</span>
+  );
   // Quick changes cover the columns shown in the list (the BDD and Remarks, say); the rest is on the row's page.
   const quick = columns.filter((f) => f.show_in_form && !NOT_EDITABLE.has(f.type));
   const span = columns.length + (arranging ? 3 : 2);
@@ -571,7 +592,10 @@ function RowList({
       {/* Cards on a phone. */}
       <ul className="flex flex-col gap-3 md:hidden">
         {rows.map((r, i) => (
-          <li key={r.id} className="rounded-2xl border-ui border-soft bg-surface p-4 shadow-sm">
+          <li
+            key={r.id}
+            className="rounded-2xl border-ui border-soft bg-surface p-4 shadow-sm [[data-rows=compact]_&]:p-2"
+          >
             <Link
               href={href(r)}
               className="flex min-h-tap items-center text-lg font-semibold underline"
@@ -608,7 +632,7 @@ function RowList({
       </ul>
       {/* A table from tablet width up. */}
       <div className="relative hidden overflow-x-auto rounded-2xl border-ui border-soft bg-surface shadow-sm md:block">
-        <table className="w-full border-collapse text-left">
+        <table className="rows-table w-full border-collapse text-left">
           <caption className="sr-only">{t('listCaption', { name: tracker.name })}</caption>
           <thead>
             <tr className="border-b-ui border-line bg-sunken">

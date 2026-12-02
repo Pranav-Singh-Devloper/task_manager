@@ -30,7 +30,9 @@
     "closeMenu": "Close menu",
     "meetings": "Meetings",
     "add": "Add",
-    "addTo": "Add to {name}"
+    "addTo": "Add to {name}",
+    "hideMenu": "Hide the menu",
+    "keepMenuOpen": "Keep the menu open at the side"
   },
   "topbar": {
     "textSize": "Text size",
@@ -45,7 +47,8 @@
     "off": "Off",
     "signedInAs": "Signed in as {name}",
     "signOut": "Sign out",
-    "animations": "Animations"
+    "animations": "Animations",
+    "compactRows": "Compact rows"
   },
   "combobox": {
     "add": "Add “{value}”",
@@ -872,7 +875,10 @@
     "sortDir_text_asc": "A to Z",
     "sortDir_text_desc": "Z to A",
     "sortDir_yesno_asc": "No first",
-    "sortDir_yesno_desc": "Yes first"
+    "sortDir_yesno_desc": "Yes first",
+    "summaryHide": "Hide the numbers",
+    "summaryShow": "Show the numbers",
+    "summaryLabel": "The list in numbers"
   },
   "offline": {
     "title": "Working offline: the server can't be reached right now.",

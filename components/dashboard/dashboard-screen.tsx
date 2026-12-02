@@ -17,6 +17,7 @@ import { Controls } from './controls';
 import { ActiveFilters, FilterBuilder } from './filter-builder';
 import { MeetingCards } from './meeting-cards';
 import { MeetingTable } from './meeting-table';
+import { CompactRowsButton } from '../shell/compact-rows-button';
 import { useDashboard } from './use-dashboard';
 
 // The calendar is large and only needed when it is chosen, so it loads then.
@@ -261,7 +262,7 @@ function Dashboard({ meta }: { meta: Meta }) {
         <CalendarView meta={meta} params={params} mobile={mobile} here={here} />
       ) : (
         <section className="flex flex-col gap-3" aria-busy={list.isFetching}>
-          {(sortedCol && meetings.length > 0) || (all.length > 6 && !mobile) ? (
+          {(sortedCol && meetings.length > 0) || !mobile ? (
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p role="status" className="text-muted">
                 {sortedCol && meetings.length > 0
@@ -271,11 +272,14 @@ function Dashboard({ meta }: { meta: Meta }) {
                     })
                   : ''}
               </p>
-              {all.length > 6 && !mobile && (
-                <Button aria-expanded={columnsOpen} onClick={() => setColumnsOpen((o) => !o)}>
-                  {columnsOpen ? t('hideColumns') : t('chooseColumns')}
-                </Button>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {!mobile && view === 'table' && <CompactRowsButton />}
+                {all.length > 6 && !mobile && (
+                  <Button aria-expanded={columnsOpen} onClick={() => setColumnsOpen((o) => !o)}>
+                    {columnsOpen ? t('hideColumns') : t('chooseColumns')}
+                  </Button>
+                )}
+              </div>
             </div>
           ) : null}
           {columnsOpen && all.length > 6 && !mobile && (

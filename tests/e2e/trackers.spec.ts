@@ -450,3 +450,53 @@ test.describe('lists and meetings together', () => {
     await expect(page.getByRole('link', { name })).toHaveCount(1, { timeout: 10000 });
   });
 });
+
+test.describe('room for the table', () => {
+  test('the menu, the numbers and the row spacing can each be put away, and stay that way', async ({
+    page,
+    isMobile,
+  }) => {
+    await openList(page, 'award_plan', 'Award Plan');
+
+    // The numbers fold into one line beside the name; the breakdowns go with them.
+    await page.getByRole('button', { name: 'Hide the numbers' }).click();
+    await expect(page.locator('#list-summary')).toBeHidden();
+    const glance = page.getByRole('list', { name: 'The list in numbers' }).locator('visible=true');
+    await expect(glance.getByRole('link').first()).toBeVisible();
+
+    await page.getByRole('button', { name: /Compact rows/ }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-rows', 'compact');
+
+    if (!isMobile) {
+      // The menu goes, and the Menu button brings it over the page when needed.
+      await page.getByRole('button', { name: 'Hide the menu' }).click();
+      await expect(
+        page.locator('aside').getByRole('link', { name: 'Award Plan', exact: true }),
+      ).toBeHidden();
+      await page.getByRole('button', { name: 'Menu', exact: true }).click();
+      await expect(
+        page.getByRole('dialog').getByRole('link', { name: 'Award Plan', exact: true }),
+      ).toBeVisible();
+      await page.keyboard.press('Escape');
+    }
+
+    // Remembered on this device.
+    await page.reload();
+    await expect(page.locator('#list-summary')).toBeHidden();
+    await expect(page.locator('html')).toHaveAttribute('data-rows', 'compact');
+    if (!isMobile) {
+      await expect(
+        page.locator('aside').getByRole('link', { name: 'Award Plan', exact: true }),
+      ).toBeHidden();
+      await page.getByRole('button', { name: 'Menu', exact: true }).click();
+      await page.getByRole('button', { name: 'Keep the menu open at the side' }).click();
+      await expect(
+        page.locator('aside').getByRole('link', { name: 'Award Plan', exact: true }),
+      ).toBeVisible();
+    }
+    await page.getByRole('button', { name: 'Show the numbers' }).click();
+    await expect(page.locator('#list-summary')).toBeVisible();
+    await page.getByRole('button', { name: /Compact rows/ }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-rows', 'roomy');
+  });
+});

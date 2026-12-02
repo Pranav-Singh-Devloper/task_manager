@@ -302,3 +302,17 @@ html[data-contrast='high'] .mm-cal .fc-theme-standard th {
 .mm-cal .fc-day-other .fc-daygrid-day-number {
   font-weight: 400;
 }
+
+/* Compact rows (a list's "Compact rows" switch, on <html> as data-rows): more rows on the screen. Buttons and links
+   stay at least 32 px tall, above the 24 px minimum for a target. */
+[data-rows='compact'] .rows-table th,
+[data-rows='compact'] .rows-table td {
+  padding-top: 0.125rem;
+  padding-bottom: 0.125rem;
+}
+[data-rows='compact'] .rows-table td .min-h-tap,
+[data-rows='compact'] .rows-table td button {
+  min-height: 2rem;
+  padding-top: 0;
+  padding-bottom: 0;
+}

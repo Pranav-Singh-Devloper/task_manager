@@ -18,9 +18,19 @@ import {
   parseTextSize,
   DEFAULT_TEXT_SIZE,
   type Contrast,
+  type Menu,
   type Motion,
+  type Rows,
+  type Summary,
   type TextSize,
 } from '@/shared/preferences';
+
+/** The layout choices: each is a data attribute on <html>, so the page's own CSS follows it with no flash. */
+export interface Layout {
+  menu: Menu;
+  summary: Summary;
+  rows: Rows;
+}
 
 interface Preferences {
   textSize: TextSize;
@@ -29,6 +39,8 @@ interface Preferences {
   setTextSize: (size: TextSize) => void;
   setContrast: (contrast: Contrast) => void;
   setMotion: (motion: Motion) => void;
+  layout: Layout;
+  setLayout: <K extends keyof Layout>(kind: K, value: Layout[K]) => void;
 }
 
 type Kind = 'textSize' | 'contrast' | 'motion';
@@ -50,13 +62,21 @@ export function PreferencesProvider({
   initialTextSize,
   initialContrast,
   initialMotion,
+  initialLayout,
   children,
 }: {
   initialTextSize: TextSize;
   initialContrast: Contrast;
   initialMotion: Motion;
+  initialLayout: Layout;
   children: ReactNode;
 }) {
+  const [layout, setLayoutState] = useState(initialLayout);
+  const setLayout = useCallback(<K extends keyof Layout>(kind: K, value: Layout[K]) => {
+    document.documentElement.dataset[kind] = value;
+    setLayoutState((cur) => ({ ...cur, [kind]: value }));
+    persist(PREF_COOKIE[kind], PREF_STORAGE[kind], value);
+  }, []);
   const [textSize, setTextSizeState] = useState(initialTextSize);
   const [contrast, setContrastState] = useState(initialContrast);
   const [motion, setMotionState] = useState(initialMotion);
@@ -107,8 +127,8 @@ export function PreferencesProvider({
   }, []);
 
   const value = useMemo(
-    () => ({ textSize, contrast, motion, setTextSize, setContrast, setMotion }),
-    [textSize, contrast, motion, setTextSize, setContrast, setMotion],
+    () => ({ textSize, contrast, motion, setTextSize, setContrast, setMotion, layout, setLayout }),
+    [textSize, contrast, motion, setTextSize, setContrast, setMotion, layout, setLayout],
   );
   return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>;
 }

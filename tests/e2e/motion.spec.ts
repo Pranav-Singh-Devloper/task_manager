@@ -60,7 +60,7 @@ test.describe('animations on', () => {
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1, name: 'Today at a glance' })).toBeVisible();
     // On a phone the pages are listed in the Menu drawer.
-    if (isMobile) await page.getByRole('button', { name: 'Menu' }).click();
+    if (isMobile) await page.getByRole('button', { name: 'Menu', exact: true }).click();
     await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).first().click();
     const heading = page.getByRole('heading', { level: 1, name: 'Settings' });
     await expect(heading).toBeVisible();

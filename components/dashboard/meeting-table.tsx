@@ -125,7 +125,7 @@ export function MeetingTable({ meetings, columns, meta, grouped, sort, dir, onSo
   // `relative` keeps the hidden screen-reader text inside the scrolling box instead of stretching the page.
   return (
     <div className="relative overflow-x-auto rounded-2xl border-ui border-soft bg-surface shadow-sm">
-      <table className="w-full border-collapse text-left">
+      <table className="rows-table w-full border-collapse text-left">
         <caption className="sr-only">{t('tableCaption')}</caption>
         <thead>
           <tr className="border-b-ui border-line bg-sunken">

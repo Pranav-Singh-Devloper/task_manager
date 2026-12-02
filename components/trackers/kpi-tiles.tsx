@@ -91,3 +91,40 @@ export function KpiTiles({ slug, kpis }: { slug: string; kpis: TrackerKpis }) {
     </ul>
   );
 }
+
+/** The same numbers on one line, for when the tiles are folded away to give the table more room. */
+export function KpiGlance({
+  slug,
+  kpis,
+  className,
+}: {
+  slug: string;
+  kpis: TrackerKpis;
+  className?: string;
+}) {
+  const words = useTileWords();
+  const t = useTranslations('trackers');
+  return (
+    <ul aria-label={t('summaryLabel')} className={clsx('flex-wrap items-center gap-2', className)}>
+      {kpis.tiles.map((tile) => {
+        const w = words(tile);
+        const alert = tile.tone === 'alert' && tile.value > 0;
+        return (
+          <li key={tile.id}>
+            <Link
+              href={tileHref(slug, tile)}
+              className={clsx(
+                'inline-flex min-h-tap items-center gap-2 rounded-full border-ui bg-surface px-3 hover:bg-sunken',
+                alert ? 'border-danger' : 'border-soft',
+              )}
+            >
+              <span className={clsx('font-semibold', alert && 'text-danger')}>{w.value}</span>
+              <span>{w.label}</span>
+              <span className="sr-only">{` — ${t('tileOpens')}`}</span>
+            </Link>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
