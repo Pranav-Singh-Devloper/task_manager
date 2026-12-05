@@ -8,6 +8,7 @@ import type { ReactNode } from 'react';
 import { useMeta } from '@/lib/queries';
 import { CalendarIcon, GearIcon, HomeIcon, TableIcon } from '../icons';
 import { Shine } from '../motion';
+import { InstallApp } from './install-app';
 import { isActive } from './nav-items';
 
 /** The app's name and mark, at the top of the sidebar and the drawer. */
@@ -136,6 +137,8 @@ export function SidebarContent() {
           </NavLink>
         </li>
       </ul>
+      {/* Puts the app on the computer with its own icon. Gone once it is opened as the installed app. */}
+      <InstallApp className="w-full" />
     </nav>
   );
 }

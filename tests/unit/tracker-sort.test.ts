@@ -46,3 +46,21 @@ describe('sorting a list', () => {
     expect(ids('gone')).toEqual(ids('usual'));
   });
 });
+
+describe('dates from today', () => {
+  const today = '2030-02-15';
+  const by = (b: string) =>
+    sortRows(rows, { by: b, dir: 'asc', fields, roles, order: [], today }).map((r) => r.id);
+
+  it('earliest first starts today: the days ahead first, then the days gone (latest of them first), blanks last', () => {
+    // A: 1 Mar (ahead), D: 1 Feb (gone), C: 1 Jan (gone), B: no date.
+    expect(by('bdd')).toEqual(['A', 'D', 'C', 'B']);
+    expect(by('usual')).toEqual(['A', 'D', 'C', 'B']);
+  });
+
+  it('latest first stays the plain latest first', () => {
+    expect(
+      sortRows(rows, { by: 'bdd', dir: 'desc', fields, roles, order: [], today }).map((r) => r.id),
+    ).toEqual(['A', 'D', 'C', 'B']);
+  });
+});

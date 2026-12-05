@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { choose } from './choose';
 import { createViaApi, others, uid, ulid } from './meetings.helpers';
 
 async function serious(page: Page) {
@@ -329,13 +330,13 @@ test.describe('changing a list in place', () => {
       .toEqual(['Third by date', 'First by date', 'Second by date']);
 
     // Sorting by the date shows the date order, and the owner's order is still one choice away.
-    await page.getByLabel('Sort by').selectOption({ label: 'Unfinished first, then Bid due' });
+    await choose(page.getByLabel('Sort by'), { label: 'Unfinished first, then Bid due' });
     await expect(rowLinks(page, slug)).toHaveText([
       'First by date',
       'Second by date',
       'Third by date',
     ]);
-    await page.getByLabel('Sort by').selectOption({ label: 'My order (as arranged)' });
+    await choose(page.getByLabel('Sort by'), { label: 'My order (as arranged)' });
     await expect(rowLinks(page, slug)).toHaveText([
       'Third by date',
       'First by date',
@@ -377,7 +378,7 @@ test.describe('changing a list in place', () => {
     }
     await openList(page, tracker.slug, tracker.name);
 
-    await page.getByLabel('Sort by').selectOption({ label: 'Length (km)' });
+    await choose(page.getByLabel('Sort by'), { label: 'Length (km)' });
     await expect(rowLinks(page, tracker.slug)).toHaveText([
       'Short road',
       'Long road',
@@ -390,7 +391,7 @@ test.describe('changing a list in place', () => {
       'No length yet',
     ]);
 
-    await page.getByLabel('Sort by').selectOption({ label: 'Bid due' });
+    await choose(page.getByLabel('Sort by'), { label: 'Bid due' });
     await expect(page.getByRole('button', { name: 'Earliest first' })).toBeVisible();
     await expect(rowLinks(page, tracker.slug)).toHaveText([
       'Long road',
@@ -499,4 +500,74 @@ test.describe('room for the table', () => {
     await page.getByRole('button', { name: /Compact rows/ }).click();
     await expect(page.locator('html')).toHaveAttribute('data-rows', 'roomy');
   });
+});
+
+test.describe('columns and dragging', () => {
+  test('a column is made wider by dragging its edge, and keeps that width', async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, 'columns are a computer thing');
+    await openList(page, 'award_plan', 'Award Plan');
+    const heading = page.locator('table:visible th[data-col="mode"]');
+    const before = (await heading.boundingBox())!.width;
+    const edge = page.getByRole('separator', { name: /^Width of Mode/ });
+    const box = (await edge.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 150, box.y + box.height / 2, { steps: 8 });
+    await page.mouse.up();
+    await expect
+      .poll(async () => (await heading.boundingBox())!.width)
+      .toBeGreaterThan(before + 100);
+    await page.reload();
+    await expect
+      .poll(async () => (await heading.boundingBox())!.width)
+      .toBeGreaterThan(before + 100);
+    // The arrow keys work on the edge too, and the widths can go back to automatic.
+    await edge.focus();
+    await page.keyboard.press('ArrowLeft');
+    await page.getByRole('button', { name: 'Reset column widths' }).click();
+    await expect
+      .poll(async () => Math.round((await heading.boundingBox())!.width))
+      .toBe(Math.round(before));
+  });
+
+  test('a row is dragged by its handle into a new place, and the order is kept', async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, 'on a phone the ↑ and ↓ buttons are checked above');
+    await openList(page, 'award_plan', 'Award Plan');
+    // The numbers folded away, so every row is on the screen to be dragged.
+    await page.getByRole('button', { name: 'Hide the numbers' }).click();
+    await page.getByRole('button', { name: 'Arrange rows' }).click();
+    const names = () => rowLinks(page, 'award_plan').allTextContents();
+    const start = await names();
+    const handles = page.locator('table:visible').getByRole('button', { name: /^Drag / });
+    const from = (await handles.last().boundingBox())!;
+    const to = (await handles.first().boundingBox())!;
+    // Like a hand: press, move up past the other rows, pause, settle above the first, let go.
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height, { steps: 15 });
+    await page.waitForTimeout(250);
+    await page.mouse.move(to.x + to.width / 2, to.y - 10, { steps: 5 });
+    await page.mouse.up();
+    await expect.poll(names).toEqual([start[start.length - 1], ...start.slice(0, -1)]);
+    await page.getByRole('button', { name: 'Undo last move' }).click();
+    await expect.poll(names).toEqual(start);
+    await page.getByRole('button', { name: 'Done arranging' }).click();
+  });
+});
+
+test('the app can be put on the computer from the menu', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'the Mac app is a computer thing');
+  await page.goto('/settings');
+  await page.getByRole('button', { name: 'Install on this computer' }).first().click();
+  // Without Chrome's own offer (as in a test browser), the steps are shown.
+  await expect(
+    page.getByRole('dialog', { name: 'Put Personal Manager on this Mac' }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Done' }).click();
 });

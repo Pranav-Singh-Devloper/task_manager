@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { choicesOf, choose } from './choose';
 import { ccie, createViaApi, others, uid, ulid } from './meetings.helpers';
 
 const search = (page: Page) => page.getByRole('searchbox', { name: 'Search meetings' });
@@ -229,8 +230,8 @@ test.describe('filters', () => {
     await openDashboard(page);
     await page.getByRole('button', { name: 'More filters' }).click();
 
-    await page.getByLabel('Column').selectOption({ label: 'Contractor' });
-    await page.getByLabel('Condition').selectOption({ label: 'contains' });
+    await choose(page.getByLabel('Column'), { label: 'Contractor' });
+    await choose(page.getByLabel('Condition'), { label: 'contains' });
     await page.getByLabel('Value', { exact: true }).fill(tag);
     await page.getByRole('button', { name: 'Add filter' }).click();
 
@@ -247,8 +248,8 @@ test.describe('filters', () => {
     await openDashboard(page);
     await page.getByRole('button', { name: 'More filters' }).click();
     const how = page.getByLabel('Condition');
-    await page.getByLabel('Column').selectOption({ label: 'Total Cost' });
-    await expect(how.locator('option')).toHaveText([
+    await choose(page.getByLabel('Column'), { label: 'Total Cost' });
+    expect(await choicesOf(how)).toEqual([
       'is',
       'is not',
       'is more than',
@@ -257,8 +258,8 @@ test.describe('filters', () => {
       'is empty',
       'is not empty',
     ]);
-    await page.getByLabel('Column').selectOption({ label: 'Date Of Initiation' });
-    await expect(how.locator('option')).toHaveText([
+    await choose(page.getByLabel('Column'), { label: 'Date Of Initiation' });
+    expect(await choicesOf(how)).toEqual([
       'is',
       'is before',
       'is after',
@@ -266,14 +267,8 @@ test.describe('filters', () => {
       'is empty',
       'is not empty',
     ]);
-    await page.getByLabel('Column').selectOption({ label: 'Contractor' });
-    await expect(how.locator('option')).toHaveText([
-      'contains',
-      'is',
-      'is not',
-      'is empty',
-      'is not empty',
-    ]);
+    await choose(page.getByLabel('Column'), { label: 'Contractor' });
+    expect(await choicesOf(how)).toEqual(['contains', 'is', 'is not', 'is empty', 'is not empty']);
   });
 
   test('a number filter compares numbers, and "between" asks for two values', async ({ page }) => {
@@ -286,8 +281,8 @@ test.describe('filters', () => {
     });
     await openDashboard(page, `?q=${encodeURIComponent(m.title)}`);
     await page.getByRole('button', { name: 'More filters' }).click();
-    await page.getByLabel('Column').selectOption({ label: 'Total Cost' });
-    await page.getByLabel('Condition').selectOption({ label: 'is between' });
+    await choose(page.getByLabel('Column'), { label: 'Total Cost' });
+    await choose(page.getByLabel('Condition'), { label: 'is between' });
     await expect(page.getByRole('button', { name: 'Add filter' })).toBeDisabled();
     await page.getByLabel('Value', { exact: true }).fill('900000');
     await page.getByLabel('and', { exact: true }).fill('999999');
@@ -298,7 +293,7 @@ test.describe('filters', () => {
 
   test("choosing a kind of meeting adds that kind's own columns", async ({ page }) => {
     await openDashboard(page);
-    await page.getByLabel('Kind of meeting').selectOption({ label: 'CCIE' });
+    await choose(page.getByLabel('Kind of meeting'), { label: 'CCIE' });
     await settled(page);
     if ((await page.viewportSize())!.width >= 768) {
       for (const name of [
@@ -324,7 +319,7 @@ test.describe('filters', () => {
     ).meetings.map((x: { id: string }) => x.id);
     await expect.poll(() => ids(page)).toEqual(expected);
     await page.getByRole('radio', { name: 'All', exact: true }).click();
-    await page.getByLabel('Status').selectOption({ label: 'Cancelled' });
+    await choose(page.getByLabel('Status', { exact: true }), { label: 'Cancelled' });
     await settled(page);
     const cancelled = (await api(page, '/meetings?scope=upcoming&status=Cancelled&limit=1000'))
       .meetings.length;
@@ -339,7 +334,7 @@ test.describe('filters', () => {
       others({ date: today(), start_time: '23:00', end_time: '23:30' }),
     );
     await openDashboard(page);
-    await page.getByLabel('Dates').selectOption({ label: 'Today' });
+    await choose(page.getByLabel('Dates'), { label: 'Today' });
     const expected = (
       await api(page, `/meetings?scope=upcoming&from=${today()}&to=${today()}&limit=1000`)
     ).meetings.map((x: { id: string }) => x.id);
@@ -349,7 +344,7 @@ test.describe('filters', () => {
 
   test('custom dates take a start and an end', async ({ page }) => {
     await openDashboard(page);
-    await page.getByLabel('Dates').selectOption({ label: 'Choose dates' });
+    await choose(page.getByLabel('Dates'), { label: 'Choose dates' });
     await page.getByLabel('From').fill('2100-01-01');
     await settled(page);
     await expect(page.getByText('No meetings match what you chose.')).toBeVisible();
@@ -409,7 +404,7 @@ test.describe('the table', () => {
   test('Choose columns hides a column, and the choice is remembered on this device', async ({
     page,
   }) => {
-    await page.getByLabel('Kind of meeting').selectOption({ label: 'CCIE' });
+    await choose(page.getByLabel('Kind of meeting'), { label: 'CCIE' });
     await settled(page);
     await page.getByRole('button', { name: 'Choose columns' }).click();
     await expect(page.getByText('This is remembered on this device.')).toBeVisible();

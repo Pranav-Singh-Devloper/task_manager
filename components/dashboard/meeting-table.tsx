@@ -7,6 +7,8 @@ import { Fragment, useMemo } from 'react';
 import { dateText, timeText, valueText } from '@/components/meeting/format';
 import type { Meta } from '@/lib/queries';
 import type { Meeting } from '@/shared/meeting';
+import { Button } from '../ui/button';
+import { useColumnWidths } from '../ui/column-widths';
 import { orderKey, type Col } from './columns';
 import {
   CategoryChip,
@@ -31,6 +33,8 @@ interface Props {
 
 /** The table view: rows grouped under date headings, a sortable header, and a Reschedule button on every open row. */
 export function MeetingTable({ meetings, columns, meta, grouped, sort, dir, onSort, here }: Props) {
+  // Drag a heading's edge to widen or narrow its column; remembered on this device.
+  const widths = useColumnWidths('mm.widths.meetings');
   const t = useTranslations('dashboard');
   const common = useTranslations('common');
   const router = useRouter();
@@ -124,87 +128,102 @@ export function MeetingTable({ meetings, columns, meta, grouped, sort, dir, onSo
 
   // `relative` keeps the hidden screen-reader text inside the scrolling box instead of stretching the page.
   return (
-    <div className="relative overflow-x-auto rounded-2xl border-ui border-soft bg-surface shadow-sm">
-      <table className="rows-table w-full border-collapse text-left">
-        <caption className="sr-only">{t('tableCaption')}</caption>
-        <thead>
-          <tr className="border-b-ui border-line bg-sunken">
-            {columns.map((col) => {
-              const active = Boolean(col.sortKey) && (sort || 'date') === col.sortKey;
-              return (
-                <th
-                  key={col.id}
-                  scope="col"
-                  aria-sort={
-                    active
-                      ? dir === 'asc'
-                        ? 'ascending'
-                        : 'descending'
-                      : col.sortKey
-                        ? 'none'
-                        : undefined
-                  }
-                  className="px-4 py-2 align-middle text-base font-semibold"
+    <>
+      <div className="relative overflow-x-auto rounded-2xl border-ui border-soft bg-surface shadow-sm">
+        <table
+          ref={widths.tableRef}
+          style={widths.tableStyle()}
+          className="rows-table w-full border-collapse text-left"
+        >
+          <caption className="sr-only">{t('tableCaption')}</caption>
+          <thead>
+            <tr className="border-b-ui border-line bg-sunken">
+              {columns.map((col) => {
+                const active = Boolean(col.sortKey) && (sort || 'date') === col.sortKey;
+                return (
+                  <th
+                    key={col.id}
+                    scope="col"
+                    aria-sort={
+                      active
+                        ? dir === 'asc'
+                          ? 'ascending'
+                          : 'descending'
+                        : col.sortKey
+                          ? 'none'
+                          : undefined
+                    }
+                    {...widths.col(col.id)}
+                    className="relative px-4 py-2 align-middle text-base font-semibold"
+                  >
+                    {col.sortKey ? (
+                      <button
+                        type="button"
+                        onClick={() => onSort(col)}
+                        className="inline-flex min-h-tap items-center gap-2 text-left font-semibold underline-offset-4 hover:underline"
+                      >
+                        {col.label}
+                        {active && <span aria-hidden="true">{dir === 'asc' ? '▲' : '▼'}</span>}
+                        <span className="sr-only">
+                          {active
+                            ? t('sortedBy', {
+                                column: col.label,
+                                order: t(orderKey(col.sortKind, dir)),
+                              })
+                            : t('sortBy', { column: col.label })}
+                        </span>
+                      </button>
+                    ) : (
+                      col.label
+                    )}
+                    {widths.handle(col.id, col.label)}
+                  </th>
+                );
+              })}
+            </tr>
+          </thead>
+          {sections.map((section, i) => (
+            <tbody key={`${section.date}-${i}`}>
+              {section.date !== null && (
+                <tr>
+                  <th
+                    colSpan={width}
+                    scope="colgroup"
+                    className="bg-page px-4 py-3 font-display text-lg font-semibold text-muted"
+                  >
+                    {section.date ? dateText(section.date, meta.settings) : t('colDate')}
+                  </th>
+                </tr>
+              )}
+              {section.rows.map((row) => (
+                // Everything in a row lines up through its middle: time, tags, title and buttons.
+                <tr
+                  key={row.id}
+                  className="cursor-pointer border-t-ui border-soft align-middle transition-colors hover:bg-sunken"
+                  onClick={(e) => {
+                    // A click anywhere on the row opens it, unless it was on a link or button of its own.
+                    if ((e.target as HTMLElement).closest('a, button')) return;
+                    router.push(`/meetings/${row.original.id}`);
+                  }}
                 >
-                  {col.sortKey ? (
-                    <button
-                      type="button"
-                      onClick={() => onSort(col)}
-                      className="inline-flex min-h-tap items-center gap-2 text-left font-semibold underline-offset-4 hover:underline"
-                    >
-                      {col.label}
-                      {active && <span aria-hidden="true">{dir === 'asc' ? '▲' : '▼'}</span>}
-                      <span className="sr-only">
-                        {active
-                          ? t('sortedBy', {
-                              column: col.label,
-                              order: t(orderKey(col.sortKind, dir)),
-                            })
-                          : t('sortBy', { column: col.label })}
-                      </span>
-                    </button>
-                  ) : (
-                    col.label
-                  )}
-                </th>
-              );
-            })}
-          </tr>
-        </thead>
-        {sections.map((section, i) => (
-          <tbody key={`${section.date}-${i}`}>
-            {section.date !== null && (
-              <tr>
-                <th
-                  colSpan={width}
-                  scope="colgroup"
-                  className="bg-page px-4 py-3 font-display text-lg font-semibold text-muted"
-                >
-                  {section.date ? dateText(section.date, meta.settings) : t('colDate')}
-                </th>
-              </tr>
-            )}
-            {section.rows.map((row) => (
-              // Everything in a row lines up through its middle: time, tags, title and buttons.
-              <tr
-                key={row.id}
-                className="cursor-pointer border-t-ui border-soft align-middle transition-colors hover:bg-sunken"
-                onClick={(e) => {
-                  // A click anywhere on the row opens it, unless it was on a link or button of its own.
-                  if ((e.target as HTMLElement).closest('a, button')) return;
-                  router.push(`/meetings/${row.original.id}`);
-                }}
-              >
-                {row.getVisibleCells().map((cell) => (
-                  <td key={cell.id} className="px-4 py-2 align-middle">
-                    <Fragment>{flexRender(cell.column.columnDef.cell, cell.getContext())}</Fragment>
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        ))}
-      </table>
-    </div>
+                  {row.getVisibleCells().map((cell) => (
+                    <td key={cell.id} className="px-4 py-2 align-middle">
+                      <Fragment>
+                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                      </Fragment>
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          ))}
+        </table>
+      </div>
+      {widths.resized && (
+        <div className="flex justify-end">
+          <Button onClick={widths.reset}>{common('resetWidths')}</Button>
+        </div>
+      )}
+    </>
   );
 }

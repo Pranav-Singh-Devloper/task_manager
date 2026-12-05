@@ -16,7 +16,12 @@
     "save": "Save",
     "tryAgain": "Try again",
     "reload": "Reload",
-    "notAdded": "Not added"
+    "notAdded": "Not added",
+    "resizeColumn": "Width of {column}",
+    "resizeHint": "Drag to make this column wider or narrower. Double-click to go back to automatic widths.",
+    "resetWidths": "Reset column widths",
+    "widthNow": "{width} pixels wide",
+    "widthAuto": "automatic width"
   },
   "nav": {
     "label": "Main menu",
@@ -878,7 +883,8 @@
     "sortDir_yesno_desc": "Yes first",
     "summaryHide": "Hide the numbers",
     "summaryShow": "Show the numbers",
-    "summaryLabel": "The list in numbers"
+    "summaryLabel": "The list in numbers",
+    "dragRow": "Drag {name} to a new place"
   },
   "offline": {
     "title": "Working offline: the server can't be reached right now.",
@@ -914,5 +920,17 @@
     "signOutWaiting": "{count, plural, one {# change has} other {# changes have}} not been sent yet. Sign out anyway and lose {count, plural, one {it} other {them}}?",
     "signOutAnyway": "Sign out and lose them",
     "signOutCancel": "Stay signed in"
+  },
+  "install": {
+    "button": "Install on this computer",
+    "title": "Put Personal Manager on this Mac",
+    "safari1": "In Safari’s menu bar at the top of the screen, click File.",
+    "safari2": "Click “Add to Dock…”.",
+    "safari3": "Click Add. Personal Manager now opens from the Dock and Launchpad, like any other app.",
+    "chrome1": "In Chrome, click the three dots (⋮) at the top right of the window.",
+    "chrome2": "Choose “Cast, save and share”, then “Install page as app…”.",
+    "chrome3": "Click Install. Personal Manager now opens from the Dock and Launchpad, like any other app.",
+    "desktop": "For an icon on the desktop as well: open Finder, then Applications, hold the Option and Command keys, and drag Personal Manager onto the desktop.",
+    "done": "Done"
   }
 }

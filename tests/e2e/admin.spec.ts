@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { choicesOf, choose } from './choose';
 import { ccie, createViaApi, others, uid } from './meetings.helpers';
 
 async function serious(page: Page, skip: string[] = []) {
@@ -14,8 +15,8 @@ async function serious(page: Page, skip: string[] = []) {
 
 /** Chooses a category and waits until the page has really switched to it. */
 async function pickCategory(page: Page, slug: string) {
-  await page.getByLabel('Category', { exact: true }).selectOption(slug);
-  await expect(page).toHaveURL(new RegExp(`category=${slug}`));
+  if (await choose(page.getByLabel('Category', { exact: true }), slug))
+    await expect(page).toHaveURL(new RegExp(`category=${slug}`));
 }
 
 const desktopOnly = (name: string) => test.skip(name === 'mobile', 'Admin is built for a computer');
@@ -63,10 +64,10 @@ test.describe('data tables', () => {
     desktopOnly(info.project.name);
     await page.goto('/admin/tables');
     const select = page.getByLabel('Table', { exact: true });
-    await expect(select).toContainText('_fields');
-    await expect(select).toContainText('CCIE');
-    await expect(select).not.toContainText('_system');
-    await select.selectOption('_fields');
+    const tables = await choicesOf(select);
+    expect(tables).toEqual(expect.arrayContaining(['_fields', 'CCIE']));
+    expect(tables.some((name) => name.includes('_system'))).toBe(false);
+    await choose(select, '_fields');
     await expect(page.getByText('Change these in Columns & categories or Settings.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Delete row' })).toHaveCount(0);
   });
@@ -78,7 +79,7 @@ test.describe('data tables', () => {
     const m = await createViaApi(page, 'ccie', ccie({ topic: `Grid ${uid()}` }));
     const name = m.title;
     await page.goto('/admin/tables');
-    await page.getByLabel('Table', { exact: true }).selectOption('CCIE');
+    await choose(page.getByLabel('Table', { exact: true }), 'CCIE');
     await page.getByLabel('Search this table').fill(name);
     await expect(page.getByText('1 row', { exact: true })).toBeVisible();
     const cell = page.locator('.ag-center-cols-container [col-id="topic"]').first();
@@ -160,7 +161,7 @@ test.describe('columns and categories', () => {
     await page.goto('/admin/columns');
     await pickCategory(page, 'ccie');
     await page.getByRole('link', { name: /^Edit — Contractor$/ }).click();
-    await page.getByLabel('What kind of answer').selectOption('date');
+    await choose(page.getByLabel('What kind of answer'), 'date');
     await expect(page.getByText(/could make existing values unreadable/)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Save column' })).toBeDisabled();
   });

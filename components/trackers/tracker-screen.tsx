@@ -5,7 +5,8 @@ import clsx from 'clsx';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { Reorder, motion, useDragControls, type Transition } from 'motion/react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { FieldControl } from '@/components/meeting/field-control';
 import { valueText } from '@/components/meeting/format';
 import { PageTitle } from '@/components/motion';
@@ -36,7 +37,8 @@ import {
 import type { FieldDef, TrackerDef, TrackerRoles } from '@/shared/types';
 import { NOT_EDITABLE } from '@/shared/validation';
 import { KpiGlance, KpiTiles, num } from './kpi-tiles';
-import { usePreferences } from '../preferences';
+import { useMotion, usePreferences } from '../preferences';
+import { useColumnWidths } from '../ui/column-widths';
 import { CompactRowsButton } from '../shell/compact-rows-button';
 
 /** /trackers/[slug]: the tracker's numbers, a breakdown, and its rows, all on one screen where it fits. */
@@ -159,7 +161,7 @@ function Loaded({ data, meta }: { data: TrackerData; meta: Meta }) {
     }
     setParams({ sort: by, dir: by === 'mine' || by === 'usual' ? null : dir });
   };
-  const arranged = mineOrder(order, roles);
+  const arranged = mineOrder(order, roles, today);
 
   // Each move while arranging can be taken back, one at a time.
   const [history, setHistory] = useState<string[][]>([]);
@@ -227,6 +229,17 @@ function Loaded({ data, meta }: { data: TrackerData; meta: Meta }) {
     saveOrder(rest);
   }
 
+  /** A drag in progress: the rows on screen in their new order; rows hidden by a search keep their places. */
+  function reorder(shownIds: string[]) {
+    const all = [...data.rows].sort(arranged).map((r) => r.id);
+    const onScreen = new Set(shownIds);
+    let i = 0;
+    saveOrder(all.map((id) => (onScreen.has(id) ? (shownIds[i++] as string) : id)));
+  }
+  function beginDrag() {
+    setHistory((h) => [...h, [...data.rows].sort(arranged).map((r) => r.id)]);
+  }
+
   function undoMove() {
     const previous = history[history.length - 1];
     if (!previous) return;
@@ -243,7 +256,7 @@ function Loaded({ data, meta }: { data: TrackerData; meta: Meta }) {
       (r) => filters.state === undefined || (nowAt(r, roles.stages_key) ?? '') === filters.state,
     )
     .filter((r) => matchesSearch(r, fields, filters.q));
-  const shown = sortRows(found, { by: sortBy, dir: sortDir, fields, roles, order });
+  const shown = sortRows(found, { by: sortBy, dir: sortDir, fields, roles, order, today });
 
   const active: string[] = [];
   if (filters.show !== 'all')
@@ -400,6 +413,8 @@ function Loaded({ data, meta }: { data: TrackerData; meta: Meta }) {
             words={words}
             arranging={arranging}
             onMove={move}
+            onReorder={reorder}
+            onDragStart={beginDrag}
             sort={arranging ? null : { by: sortBy, dir: sortDir, onChange: setSort }}
           />
         )}
@@ -451,7 +466,7 @@ function SortControls({
       </label>
       <Select
         id="list-sort"
-        className="!min-h-tap !py-1"
+        className="!w-auto min-w-[16rem]"
         value={by}
         options={options}
         onChange={(e) => onChange(e.target.value, 'asc')}
@@ -476,6 +491,9 @@ function SortControls({
 
 type Layout = 'card' | 'table';
 
+/** The Order column (handle, ↑ and ↓) shown while arranging. */
+const ORDER_WIDTH = 200;
+
 const STICKY_RIGHT = 'sticky right-0 z-10 shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.25)]';
 
 function RowList({
@@ -487,6 +505,8 @@ function RowList({
   words,
   arranging,
   onMove,
+  onReorder,
+  onDragStart,
   sort,
 }: {
   tracker: TrackerDef;
@@ -497,13 +517,27 @@ function RowList({
   words: { yes: string; no: string };
   arranging: boolean;
   onMove: (id: string, target: string, after: boolean) => void;
+  /** Dragging: the rows on screen in their new order, as the drag goes. */
+  onReorder: (ids: string[]) => void;
+  /** A drag starts: the order before it, so Undo can take it back. */
+  onDragStart: () => void;
   /** Click a heading to sort by it, and again to turn it round. Not while arranging. */
   sort: { by: SortBy; dir: SortDir; onChange: (by: SortBy, dir: SortDir) => void } | null;
 }) {
   const t = useTranslations('trackers');
   const roles = tracker.settings.roles;
   const [editing, setEditing] = useState<string | null>(null);
-  const [dragging, setDragging] = useState<string | null>(null);
+  const common = useTranslations('common');
+  const cols = useColumnWidths(`mm.widths.${tracker.slug}`);
+  const animate = useMotion();
+  // Rows glide to their new place, and a dragged row lifts and then settles into its slot like a magnet.
+  const glide = animate
+    ? ({ type: 'spring', stiffness: 520, damping: 42, mass: 0.9 } as const)
+    : ({ duration: 0 } as const);
+  const lifted: Record<string, string | number> = animate
+    ? { scale: 1.015, boxShadow: '0 18px 40px -12px rgba(42, 31, 22, 0.35)', zIndex: 20 }
+    : { zIndex: 20 };
+  const ids = rows.map((r) => r.id);
   const titleOf = (r: TrackerRow) => rowName(r.values, roles) || t('untitled');
   // The unit (km, ₹ Cr) is in the column heading, so each cell shows the figure alone.
   const cell = (f: FieldDef, r: TrackerRow) =>
@@ -531,10 +565,8 @@ function RowList({
   const href = (r: TrackerRow) => `/trackers/${tracker.slug}/${r.id}`;
   const titleLabel =
     fields.find((f) => f.key === (roles.short_key || roles.title_key))?.label ?? '';
-  // A long name is cut to two lines here; the whole of it is on the row's page.
-  const name = (r: TrackerRow) => (
-    <span className="line-clamp-2 [[data-rows=compact]_&]:line-clamp-1">{titleOf(r)}</span>
-  );
+  // Names and notes are shown whole, never cut short with "…"; a wider column (drag its edge) gives fewer lines.
+  const name = (r: TrackerRow) => <span>{titleOf(r)}</span>;
   // Quick changes cover the columns shown in the list (the BDD and Remarks, say); the rest is on the row's page.
   const quick = columns.filter((f) => f.show_in_form && !NOT_EDITABLE.has(f.type));
   const span = columns.length + (arranging ? 3 : 2);
@@ -580,166 +612,277 @@ function RowList({
         {t('edit')}
       </Button>
     );
-  const drop = (e: DragEvent, target: TrackerRow, i: number) => {
-    e.preventDefault();
-    const from = rows.findIndex((x) => x.id === dragging);
-    if (dragging && dragging !== target.id && from >= 0) onMove(dragging, target.id, from < i);
-    setDragging(null);
-  };
-
   return (
     <>
-      {/* Cards on a phone. */}
-      <ul className="flex flex-col gap-3 md:hidden">
-        {rows.map((r, i) => (
-          <li
-            key={r.id}
-            className="rounded-2xl border-ui border-soft bg-surface p-4 shadow-sm [[data-rows=compact]_&]:p-2"
-          >
-            <Link
-              href={href(r)}
-              className="flex min-h-tap items-center text-lg font-semibold underline"
+      {/* Cards on a phone. While arranging, a card is dragged by its handle. */}
+      {arranging ? (
+        <Reorder.Group
+          as="ul"
+          axis="y"
+          values={ids}
+          onReorder={onReorder}
+          className="flex flex-col gap-3 md:hidden"
+        >
+          {rows.map((r, i) => (
+            <DragRow
+              key={r.id}
+              as="li"
+              value={r.id}
+              glide={glide}
+              lifted={lifted}
+              onDragStart={onDragStart}
+              className="rounded-2xl border-ui border-soft bg-surface p-4 shadow-sm"
             >
-              {name(r)}
-            </Link>
-            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-              {columns.map((f) => (
-                <div key={f.key} className="contents">
-                  <dt className="font-semibold">{heading(f)}</dt>
-                  <dd className={clsx('break-words', f.type === 'long_text' && 'line-clamp-3')}>
-                    {cell(f, r)}
-                  </dd>
+              {(handle) => (
+                <div className="flex items-center gap-3">
+                  {handle(t('dragRow', { name: titleOf(r) }))}
+                  <Link href={href(r)} className="min-w-0 flex-1 font-semibold underline">
+                    {name(r)}
+                  </Link>
+                  {moveButtons(r, i, 'card')}
                 </div>
-              ))}
-            </dl>
-            {r.incomplete.length > 0 && <Chip className="mt-2">{t('incomplete')}</Chip>}
-            <div className="mt-3 flex flex-wrap gap-2">
-              {arranging && moveButtons(r, i, 'card')}
-              {editButton(r, 'card')}
-            </div>
-            {editing === `card:${r.id}` && (
-              <QuickEdit
-                tracker={tracker}
-                fields={quick}
-                row={r}
-                meta={meta}
-                name={titleOf(r)}
-                onDone={() => setEditing(null)}
-              />
-            )}
-          </li>
-        ))}
-      </ul>
-      {/* A table from tablet width up. */}
+              )}
+            </DragRow>
+          ))}
+        </Reorder.Group>
+      ) : (
+        <ul className="flex flex-col gap-3 md:hidden">
+          {rows.map((r) => (
+            <motion.li
+              key={r.id}
+              layout={animate ? 'position' : false}
+              transition={glide}
+              className="rounded-2xl border-ui border-soft bg-surface p-4 shadow-sm [[data-rows=compact]_&]:p-2"
+            >
+              <Link
+                href={href(r)}
+                className="flex min-h-tap items-center text-lg font-semibold underline"
+              >
+                {name(r)}
+              </Link>
+              <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+                {columns.map((f) => (
+                  <div key={f.key} className="contents">
+                    <dt className="font-semibold">{heading(f)}</dt>
+                    <dd className="whitespace-pre-line break-words">{cell(f, r)}</dd>
+                  </div>
+                ))}
+              </dl>
+              {r.incomplete.length > 0 && <Chip className="mt-2">{t('incomplete')}</Chip>}
+              <div className="mt-3 flex flex-wrap gap-2">{editButton(r, 'card')}</div>
+              {editing === `card:${r.id}` && (
+                <QuickEdit
+                  tracker={tracker}
+                  fields={quick}
+                  row={r}
+                  meta={meta}
+                  name={titleOf(r)}
+                  onDone={() => setEditing(null)}
+                />
+              )}
+            </motion.li>
+          ))}
+        </ul>
+      )}
+      {/* A table from tablet width up. Drag a heading's edge to widen or narrow its column. */}
       <div className="relative hidden overflow-x-auto rounded-2xl border-ui border-soft bg-surface shadow-sm md:block">
-        <table className="rows-table w-full border-collapse text-left">
+        <table
+          ref={cols.tableRef}
+          style={cols.tableStyle(arranging ? ORDER_WIDTH : 0)}
+          className="rows-table w-full border-collapse text-left"
+        >
           <caption className="sr-only">{t('listCaption', { name: tracker.name })}</caption>
           <thead>
             <tr className="border-b-ui border-line bg-sunken">
               {arranging && (
-                <th scope="col" className="px-4 py-2 font-semibold">
+                <th
+                  scope="col"
+                  {...cols.col('_order', ORDER_WIDTH)}
+                  className="relative px-4 py-2 font-semibold"
+                >
                   {t('orderColumn')}
                 </th>
               )}
-              <th scope="col" aria-sort={ariaSort('name')} className="px-4 py-2 font-semibold">
+              <th
+                scope="col"
+                aria-sort={ariaSort('name')}
+                {...cols.col('_name')}
+                className="relative min-w-[12rem] px-4 py-2 font-semibold"
+              >
                 {headingCell('name', titleLabel, 'name')}
+                {cols.handle('_name', titleLabel)}
               </th>
               {columns.map((f) => (
                 <th
                   key={f.key}
                   scope="col"
                   aria-sort={ariaSort(f.key)}
-                  className="whitespace-nowrap px-4 py-2 font-semibold"
+                  {...cols.col(f.key)}
+                  className="relative px-4 py-2 font-semibold"
                 >
                   {headingCell(f.key, heading(f), f.type)}
+                  {cols.handle(f.key, heading(f))}
                 </th>
               ))}
               {/* Edit stays in view at the right edge when a wide table scrolls sideways. */}
-              <th scope="col" className={clsx('px-4 py-2 bg-sunken', STICKY_RIGHT)}>
+              <th
+                scope="col"
+                {...cols.col('_edit')}
+                className={clsx('px-4 py-2 bg-sunken', STICKY_RIGHT)}
+              >
                 <span className="sr-only">{t('edit')}</span>
               </th>
             </tr>
           </thead>
-          <tbody>
-            {rows.map((r, i) => [
-              <tr
-                key={r.id}
-                draggable={arranging}
-                onDragStart={(e) => {
-                  setDragging(r.id);
-                  e.dataTransfer.effectAllowed = 'move';
-                }}
-                onDragEnd={() => setDragging(null)}
-                onDragOver={(e) => {
-                  if (dragging) e.preventDefault();
-                }}
-                onDrop={(e) => drop(e, r, i)}
-                className={clsx(
-                  'border-t-ui border-soft align-middle',
-                  arranging && 'cursor-grab',
-                  dragging === r.id && 'opacity-50',
-                )}
-              >
-                {arranging && (
-                  <td className="whitespace-nowrap px-4 py-2">
-                    <div className="flex items-center gap-2">
-                      <span aria-hidden="true" className="text-xl text-muted">
-                        {'⠿'}
-                      </span>
-                      {moveButtons(r, i, 'table')}
-                    </div>
+          {arranging ? (
+            <Reorder.Group as="tbody" axis="y" values={ids} onReorder={onReorder}>
+              {rows.map((r, i) => (
+                <DragRow
+                  key={r.id}
+                  as="tr"
+                  value={r.id}
+                  glide={glide}
+                  lifted={lifted}
+                  onDragStart={onDragStart}
+                  className="relative border-t-ui border-soft bg-surface align-middle"
+                >
+                  {(handle) => (
+                    <>
+                      <td className="whitespace-nowrap px-4 py-2">
+                        <div className="flex items-center gap-2">
+                          {handle(t('dragRow', { name: titleOf(r) }))}
+                          {moveButtons(r, i, 'table')}
+                        </div>
+                      </td>
+                      <td className="px-4 py-2">
+                        <Link href={href(r)} className="font-semibold underline">
+                          {name(r)}
+                        </Link>
+                      </td>
+                      {columns.map((f) => (
+                        <td key={f.key} className="px-4 py-2 align-middle">
+                          <span className="whitespace-pre-line">{cell(f, r)}</span>
+                        </td>
+                      ))}
+                      <td className="px-4 py-2" />
+                    </>
+                  )}
+                </DragRow>
+              ))}
+            </Reorder.Group>
+          ) : (
+            <tbody>
+              {rows.map((r) => [
+                <motion.tr
+                  key={r.id}
+                  layout={animate ? 'position' : false}
+                  transition={glide}
+                  className="border-t-ui border-soft align-middle"
+                >
+                  <td className="px-4 py-2">
+                    <Link
+                      href={href(r)}
+                      className="flex min-h-tap items-center font-semibold underline"
+                    >
+                      {name(r)}
+                    </Link>
+                    {r.incomplete.length > 0 && <Chip className="ml-2">{t('incomplete')}</Chip>}
                   </td>
-                )}
-                <td className="min-w-[16rem] max-w-[26rem] px-4 py-2">
-                  <Link
-                    href={href(r)}
-                    className="flex min-h-tap items-center font-semibold underline"
-                  >
-                    {name(r)}
-                  </Link>
-                  {r.incomplete.length > 0 && <Chip className="ml-2">{t('incomplete')}</Chip>}
-                </td>
-                {columns.map((f) => (
-                  // Short values stay on one line so every row is the same height; long text may wrap.
-                  <td
-                    key={f.key}
-                    className={clsx(
-                      'px-4 py-2',
-                      f.type !== 'long_text' && f.type !== 'text' && 'whitespace-nowrap',
-                      f.type === 'long_text' && 'min-w-[14rem]',
-                    )}
-                  >
-                    {/* Long notes are cut to three lines here; the whole of them is on the row's page. */}
-                    {f.type === 'long_text' ? (
-                      <span className="line-clamp-3">{cell(f, r)}</span>
-                    ) : (
-                      cell(f, r)
-                    )}
+                  {columns.map((f) => (
+                    // Dates, numbers and choices stay on one line until their column is made narrower than them.
+                    <td
+                      key={f.key}
+                      className={clsx(
+                        'px-4 py-2',
+                        !cols.resized &&
+                          f.type !== 'long_text' &&
+                          f.type !== 'text' &&
+                          'whitespace-nowrap',
+                        f.type === 'long_text' && !cols.resized && 'min-w-[14rem]',
+                      )}
+                    >
+                      <span className="whitespace-pre-line break-words">{cell(f, r)}</span>
+                    </td>
+                  ))}
+                  <td className={clsx('bg-surface px-4 py-2', STICKY_RIGHT)}>
+                    {editButton(r, 'table')}
                   </td>
-                ))}
-                <td className={clsx('bg-surface px-4 py-2', STICKY_RIGHT)}>
-                  {editButton(r, 'table')}
-                </td>
-              </tr>,
-              editing === `table:${r.id}` && (
-                <tr key={`${r.id}-edit`} className="bg-sunken">
-                  <td colSpan={span} className="px-4 py-3">
-                    <QuickEdit
-                      tracker={tracker}
-                      fields={quick}
-                      row={r}
-                      meta={meta}
-                      name={titleOf(r)}
-                      onDone={() => setEditing(null)}
-                    />
-                  </td>
-                </tr>
-              ),
-            ])}
-          </tbody>
+                </motion.tr>,
+                editing === `table:${r.id}` && (
+                  <tr key={`${r.id}-edit`} className="bg-sunken">
+                    <td colSpan={span} className="px-4 py-3">
+                      <QuickEdit
+                        tracker={tracker}
+                        fields={quick}
+                        row={r}
+                        meta={meta}
+                        name={titleOf(r)}
+                        onDone={() => setEditing(null)}
+                      />
+                    </td>
+                  </tr>
+                ),
+              ])}
+            </tbody>
+          )}
         </table>
       </div>
+      {cols.resized && (
+        <div className="hidden justify-end md:flex">
+          <Button onClick={cols.reset}>{common('resetWidths')}</Button>
+        </div>
+      )}
     </>
+  );
+}
+
+/**
+ * A row (or card) that is dragged by its handle only, so links and buttons in it still work. While dragged it lifts
+ * a little; let go, it springs into its slot and the others glide to theirs.
+ */
+function DragRow({
+  as,
+  value,
+  glide,
+  lifted,
+  onDragStart,
+  className,
+  children,
+}: {
+  as: 'tr' | 'li';
+  value: string;
+  glide: Transition;
+  lifted: Record<string, string | number>;
+  onDragStart: () => void;
+  className: string;
+  children: (handle: (label: string) => ReactNode) => ReactNode;
+}) {
+  const controls = useDragControls();
+  const handle = (label: string) => (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onPointerDown={(e) => controls.start(e)}
+      className="inline-flex min-h-tap min-w-tap cursor-grab touch-none items-center justify-center rounded-xl text-xl text-muted hover:bg-sunken active:cursor-grabbing"
+    >
+      <span aria-hidden="true">{'⠿'}</span>
+    </button>
+  );
+  return (
+    <Reorder.Item
+      as={as}
+      value={value}
+      dragListener={false}
+      dragControls={controls}
+      layout="position"
+      transition={glide}
+      whileDrag={lifted}
+      onDragStart={onDragStart}
+      className={className}
+    >
+      {children(handle)}
+    </Reorder.Item>
   );
 }
 

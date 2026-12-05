@@ -68,11 +68,23 @@ function keyOf(row: TrackerRow, f: FieldDef): string | number | null {
   }
 }
 
-/** Unfinished first, then the date that matters, then the row number. */
-export function usualOrder(roles: TrackerRoles) {
+/**
+ * Dates, earliest first, counted from today: today and the days ahead come first, then the days already gone, the
+ * most recent of them first (requested by the owner, 2026-12-05). Without `today`, plain earliest first.
+ */
+export function fromToday(a: string, b: string, today = ''): number {
+  const pastA = a < today;
+  const pastB = b < today;
+  if (pastA !== pastB) return pastA ? 1 : -1;
+  if (a === b) return 0;
+  return (a < b ? -1 : 1) * (pastA ? -1 : 1);
+}
+
+/** Unfinished first, then the date that matters (from today, see fromToday), then the row number. */
+export function usualOrder(roles: TrackerRoles, today = '') {
   const due = (r: TrackerRow) => {
     const v = r.values[roles.due_key];
-    return blank(v) ? '9999' : String(v);
+    return blank(v) ? null : String(v);
   };
   return (a: TrackerRow, b: TrackerRow): number => {
     const ca = isClosed(a, roles) ? 1 : 0;
@@ -80,15 +92,20 @@ export function usualOrder(roles: TrackerRoles) {
     if (ca !== cb) return ca - cb;
     const da = due(a);
     const db = due(b);
-    if (da !== db) return da < db ? -1 : 1;
+    if (da !== db) {
+      if (da === null) return 1;
+      if (db === null) return -1;
+      const c = fromToday(da, db, today);
+      if (c !== 0) return c;
+    }
     return (Number(a.values.sr_no) || 0) - (Number(b.values.sr_no) || 0);
   };
 }
 
 /** The owner's order first; rows not in it come after, in the usual order. */
-export function mineOrder(order: string[], roles: TrackerRoles) {
+export function mineOrder(order: string[], roles: TrackerRoles, today = '') {
   const position = new Map(order.map((id, i) => [id, i]));
-  const usual = usualOrder(roles);
+  const usual = usualOrder(roles, today);
   return (a: TrackerRow, b: TrackerRow): number => {
     const ia = position.get(a.id);
     const ib = position.get(b.id);
@@ -101,11 +118,19 @@ export function mineOrder(order: string[], roles: TrackerRoles) {
 
 export function sortRows(
   rows: TrackerRow[],
-  options: { by: SortBy; dir: SortDir; fields: FieldDef[]; roles: TrackerRoles; order: string[] },
+  options: {
+    by: SortBy;
+    dir: SortDir;
+    fields: FieldDef[];
+    roles: TrackerRoles;
+    order: string[];
+    /** YYYY-MM-DD: dates sort from today, with the days gone last. */
+    today?: string;
+  },
 ): TrackerRow[] {
-  const { by, dir, fields, roles, order } = options;
-  const usual = usualOrder(roles);
-  if (by === 'mine') return [...rows].sort(mineOrder(order, roles));
+  const { by, dir, fields, roles, order, today = '' } = options;
+  const usual = usualOrder(roles, today);
+  if (by === 'mine') return [...rows].sort(mineOrder(order, roles, today));
   if (by === 'usual') return [...rows].sort(usual);
 
   const field =
@@ -120,6 +145,11 @@ export function sortRows(
       // Blanks always last, whichever way it is sorted.
       if (a.k === null || b.k === null)
         return a.k === b.k ? usual(a.r, b.r) : a.k === null ? 1 : -1;
+      // Earliest first goes from today, the days gone last; latest first is simply the latest first.
+      if (field && sortKind(field.type) === 'date' && dir === 'asc') {
+        const c = fromToday(String(a.k), String(b.k), today);
+        return c !== 0 ? c : usual(a.r, b.r);
+      }
       const c =
         typeof a.k === 'number' && typeof b.k === 'number'
           ? a.k - b.k

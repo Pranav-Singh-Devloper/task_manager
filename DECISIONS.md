@@ -274,3 +274,12 @@ The owner wants as much of a table on the screen as possible. Three switches, ea
 - **Compact rows** on a list and on the meetings table: less space around each row, one line per name. Buttons and links stay at least 32 px tall.
 
 Search, Sort by, Arrange rows, Compact rows and the count share one row. Lists and the meetings table are no longer held to 1,200 px wide. On a 1440 × 900 screen with all three on, the Award Plan table starts about 200 px from the top instead of 565.
+
+## Column widths, whole names, dates from today, smoother arranging, the app's own dropdowns, and installing (requested by the owner, 2026-12-05)
+
+- **Column widths.** In a list and in the meetings table, dragging the edge of a heading makes that column wider or narrower (`components/ui/column-widths.tsx`); the arrow keys do the same on a focused edge. Until a column is first resized the table sizes itself; from then on every column keeps its width (fixed table layout), remembered per table on the device. A double-click on an edge, or "Reset column widths", goes back to automatic.
+- **Nothing cut short.** Names and notes in lists are shown whole, on as many lines as they need, instead of ending in "…".
+- **Dates from today.** In a list, "earliest first" by a date (and the usual order's date) starts today: the days ahead first, then the days already gone, the most recent of them first (`fromToday` in `shared/trackerSort.ts`). "Latest first" stays the plain latest first.
+- **Arranging.** Rows are dragged by a handle (⠿) with Motion's Reorder: the dragged row lifts with a shadow, the others glide out of its way, and on release it springs into its slot. The ↑ and ↓ buttons animate the same way, and sorting makes rows glide to their new places. With animations off (or reduced motion) the moves happen at once. Names stay links while arranging.
+- **Dropdowns.** `components/ui/select.tsx` is now Radix Select in the app's look (rounded list, highlighted choice, a tick on the chosen one, a short drop-in), still a real listbox for the keyboard and screen readers. The props are the same, so no screen changed. Tests pick choices with `tests/e2e/choose.ts`.
+- **Install.** "Install on this computer" in the menu and in Settings: Chrome or Edge install with one click (`beforeinstallprompt`); in Safari it shows the steps (File, Add to Dock), plus how to put an icon on the desktop. It hides once the app is opened as the installed app. The manifest has a stable `id` and the full name.

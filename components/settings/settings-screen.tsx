@@ -3,6 +3,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
+import { InstallApp } from '@/components/shell/install-app';
 import { TopBarControls } from '@/components/shell/top-bar-controls';
 import { SignOutButton } from '@/components/shell/sign-out-button';
 import {
@@ -116,6 +117,7 @@ function Form({ meta }: { meta: Meta }) {
         <CardTitle>{t('lookTitle')}</CardTitle>
         <p className="mb-3">{t('lookBody')}</p>
         <TopBarControls withMotion />
+        <InstallApp className="mt-4" />
       </Card>
 
       <Card>
