@@ -7,13 +7,17 @@ import type { GoogleServices } from '../services/google/types';
 
 export const APP_VERSION = '1.0.0';
 
+/** The commit this server was built from (set when the image is built), so a deploy can be seen to have gone live. */
+export const APP_BUILD = process.env.APP_BUILD || 'dev';
+
 /** How long a deep check's answer is reused, so it never costs Google more than a few reads an hour. */
 const DEEP_CHECK_MS = 10 * 60_000;
 
 export type GoogleAccess = 'ok' | 'mock' | 'needs_sign_in' | 'not_set_up' | 'error';
 
 /**
- * Can the server really read the owner's Sheet right now? Asks Google for the spreadsheet's tabs (a read). The plain
+ * Can the server really read the owner's Sheet right now? Reads the whole Sheet afresh, as a page would (two reads),
+ * so a Sheet the app can no longer understand is found too, not only a lost sign-in. The plain
  * health check only looks at the server itself, and said "connected" all through 2026-12-14 to 16 while Google had
  * signed the app out.
  */
@@ -26,7 +30,7 @@ export async function checkGoogle(
     return { google: 'needs_sign_in' };
   try {
     const { store } = await data.use();
-    await google.sheets.getTabs(store.spreadsheetId);
+    await store.refresh();
     return { google: google.mode === 'mock' ? 'mock' : 'ok' };
   } catch (err) {
     if (err instanceof NotSetUpError) return { google: 'not_set_up' };
@@ -52,6 +56,7 @@ export function healthRouter(env: Env, google: GoogleServices, data?: DataLayer)
     res.status(200).json({
       ok: true,
       version: APP_VERSION,
+      build: APP_BUILD,
       mode: env.googleMode,
       stateFile: state ? 'ok' : 'missing',
       google: googleStatus,
@@ -76,6 +81,7 @@ export function healthRouter(env: Env, google: GoogleServices, data?: DataLayer)
     res.status(ok ? 200 : 503).json({
       ok,
       version: APP_VERSION,
+      build: APP_BUILD,
       checkedAt: new Date(last.at).toISOString(),
       ...last.result,
     });

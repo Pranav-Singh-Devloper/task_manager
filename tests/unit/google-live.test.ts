@@ -114,6 +114,54 @@ describe('run()', () => {
     expect(calls).toEqual(['invalid']);
   });
 
+  it('a read is tried again after a network failure or a time-out, at most twice', async () => {
+    let tries = 0;
+    expect(
+      await run(
+        ctx([]),
+        async () => {
+          tries += 1;
+          if (tries === 1) throw { code: 'ECONNRESET', message: 'socket hang up' };
+          if (tries === 2)
+            throw { code: 'TimeoutError', message: 'The operation was aborted due to timeout' };
+          return 'read';
+        },
+        { read: true },
+      ),
+    ).toBe('read');
+    expect(tries).toBe(3);
+
+    tries = 0;
+    await expect(
+      run(
+        ctx([]),
+        async () => {
+          tries += 1;
+          throw { code: 'ETIMEDOUT', message: 'timed out' };
+        },
+        { read: true },
+      ),
+    ).rejects.toMatchObject({ status: 0, reason: 'network' });
+    expect(tries).toBe(3);
+  });
+
+  it('a write is not tried again after a network failure: Google may have done it already', async () => {
+    let tries = 0;
+    await expect(
+      run(ctx([]), async () => {
+        tries += 1;
+        throw { code: 'ECONNRESET', message: 'socket hang up' };
+      }),
+    ).rejects.toMatchObject({ reason: 'network' });
+    expect(tries).toBe(1);
+  });
+
+  it('a request past its time limit counts as a network failure', () => {
+    expect(
+      toGoogleError({ code: 'TimeoutError', message: 'The operation was aborted due to timeout' }),
+    ).toMatchObject({ status: 0, reason: 'network' });
+  });
+
   it('an ordinary "no access to this file" stays a 403', async () => {
     const err = toGoogleError({
       message: 'The caller does not have permission',

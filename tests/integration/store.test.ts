@@ -349,3 +349,57 @@ describe('config columns are read with the field headers', () => {
     expect(SYSTEM_COLUMNS).toContain('previous_id');
   });
 });
+
+describe('when Google cannot be reached for a while', () => {
+  it('serves the last copy instead of an error, tries again after a minute, and recovers', async () => {
+    const f = await fixture();
+    const first = await f.store.snapshot();
+    f.clock.advance(31_000);
+    f.mock.failures.set('network');
+    // The reload fails: the last copy is served.
+    expect(await f.store.snapshot()).toBe(first);
+    // For a minute no new reload is tried, so pages stay fast.
+    f.resetCalls();
+    f.clock.advance(10_000);
+    expect(await f.store.snapshot()).toBe(first);
+    expect(f.calls()).toBe(0);
+    // Google is back: the next try after a minute reads afresh.
+    f.mock.failures.clear();
+    f.clock.advance(60_000);
+    const fresh = await f.store.snapshot();
+    expect(fresh).not.toBe(first);
+    expect(fresh.version).toBeGreaterThan(first.version);
+  });
+
+  it('serves the last copy while Google is rate-limiting', async () => {
+    const f = await fixture();
+    const first = await f.store.snapshot();
+    f.clock.advance(31_000);
+    f.mock.failures.set('sheets429');
+    expect(await f.store.snapshot()).toBe(first);
+  });
+
+  it('gives up on a copy older than six hours, and never hides a failure with nothing to show', async () => {
+    const f = await fixture();
+    f.mock.failures.set('network');
+    await expect(f.store.snapshot()).rejects.toMatchObject({ reason: 'network' });
+    f.mock.failures.clear();
+    await f.store.snapshot();
+    f.clock.advance(6 * 60 * 60_000 + 1);
+    f.mock.failures.set('network');
+    await expect(f.store.snapshot()).rejects.toMatchObject({ reason: 'network' });
+  });
+
+  it('does not hide a sign-in problem behind the last copy', async () => {
+    const f = await fixture();
+    await f.store.snapshot();
+    f.clock.advance(31_000);
+    const { GoogleApiError } = await import('../../server/services/google/errors');
+    const real = f.mock.services.sheets.getTabs.bind(f.mock.services.sheets);
+    f.mock.services.sheets.getTabs = async () => {
+      throw new GoogleApiError(401, 'expired', 'invalid_grant');
+    };
+    await expect(f.store.snapshot()).rejects.toMatchObject({ reason: 'invalid_grant' });
+    f.mock.services.sheets.getTabs = real;
+  });
+});

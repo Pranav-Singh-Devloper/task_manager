@@ -1,6 +1,6 @@
 import { calendar, type calendar_v3 } from '@googleapis/calendar';
 import type { CalendarClient, CalendarEvent, CalendarEventInput } from '../types';
-import { run, type LiveContext } from './call';
+import { REQUEST_TIMEOUT_MS, run, type LiveContext } from './call';
 
 function toEvent(e: calendar_v3.Schema$Event, fallback: CalendarEventInput): CalendarEvent {
   return {
@@ -15,7 +15,11 @@ export class LiveCalendar implements CalendarClient {
   constructor(private readonly ctx: LiveContext) {}
 
   private async api(): Promise<calendar_v3.Calendar> {
-    return calendar({ version: 'v3', auth: await this.ctx.authClient() });
+    return calendar({
+      version: 'v3',
+      auth: await this.ctx.authClient(),
+      timeout: REQUEST_TIMEOUT_MS,
+    });
   }
 
   async insertEvent(calendarId: string, event: CalendarEventInput): Promise<CalendarEvent> {
@@ -28,7 +32,9 @@ export class LiveCalendar implements CalendarClient {
 
   async getEvent(calendarId: string, eventId: string): Promise<CalendarEvent> {
     const api = await this.api();
-    const res = await run(this.ctx, () => api.events.get({ calendarId, eventId }));
+    const res = await run(this.ctx, () => api.events.get({ calendarId, eventId }), {
+      read: true,
+    });
     const e = res.data;
     return {
       id: e.id ?? eventId,

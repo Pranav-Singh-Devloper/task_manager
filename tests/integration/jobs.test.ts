@@ -103,3 +103,41 @@ describe('background jobs', () => {
     expect((await f.mock.services.state.read())?.jobs['broken-job']?.ok).toBe(false);
   });
 });
+
+describe('the daily backup', () => {
+  it('copies the database once a day, and only when it changed since the last copy', async () => {
+    const { backupIfDue, listBackups } = await import('../../server/services/admin/backups');
+    const f = await fixture();
+    await f.store.snapshot();
+
+    const first = await backupIfDue(f.store);
+    expect(first).not.toBeNull();
+    expect(await listBackups(f.store)).toHaveLength(1);
+
+    // Less than a day later: nothing.
+    f.clock.advance(60 * 60_000);
+    expect(await backupIfDue(f.store)).toBeNull();
+
+    // A day later but nothing changed: nothing, so a month of copies is not filled with the same data.
+    f.clock.advance(21 * 60 * 60_000);
+    expect(await backupIfDue(f.store)).toBeNull();
+
+    // The database changed: a new copy.
+    f.mock.world.files.get(f.spreadsheetId)!.modifiedTime = new Date(
+      Date.now() + 60_000,
+    ).toISOString();
+    expect(await backupIfDue(f.store)).not.toBeNull();
+    expect(await listBackups(f.store)).toHaveLength(2);
+  });
+
+  it('runs as a background job that never throws', async () => {
+    const f = await fixture();
+    let ran = false;
+    const job = guarded('daily-backup', f.mock.services, logger, async () => {
+      ran = true;
+      throw new Error('Drive is down');
+    });
+    await expect(job()).resolves.toBeUndefined();
+    expect(ran).toBe(true);
+  });
+});

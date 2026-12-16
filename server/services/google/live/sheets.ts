@@ -1,7 +1,7 @@
 import { sheets, type sheets_v4 } from '@googleapis/sheets';
 import type { Cell } from '../../../../shared/types';
 import type { SheetsRepo, TabFormat, TabInfo, TabSpec, TabWrite } from '../types';
-import { run, type LiveContext } from './call';
+import { REQUEST_TIMEOUT_MS, run, type LiveContext } from './call';
 
 /** 'My Tab' → "'My Tab'" with quotes inside doubled, as A1 notation requires. */
 export function quoteTab(title: string): string {
@@ -118,7 +118,11 @@ export class LiveSheets implements SheetsRepo {
   constructor(private readonly ctx: LiveContext) {}
 
   private async api(): Promise<sheets_v4.Sheets> {
-    return sheets({ version: 'v4', auth: await this.ctx.authClient() });
+    return sheets({
+      version: 'v4',
+      auth: await this.ctx.authClient(),
+      timeout: REQUEST_TIMEOUT_MS,
+    });
   }
 
   private remember(spreadsheetId: string, tabs: TabInfo[]): void {
@@ -141,6 +145,7 @@ export class LiveSheets implements SheetsRepo {
         spreadsheetId,
         fields: 'sheets.properties(sheetId,title,gridProperties(rowCount,columnCount))',
       }),
+      { read: true },
     );
     const tabs = (res.data.sheets ?? []).map((s) => info(s.properties ?? {}));
     this.remember(spreadsheetId, tabs);
@@ -203,6 +208,7 @@ export class LiveSheets implements SheetsRepo {
         valueRenderOption: 'UNFORMATTED_VALUE',
         dateTimeRenderOption: 'FORMATTED_STRING',
       }),
+      { read: true },
     );
     const out: Record<number, Cell[][]> = {};
     gids.forEach((gid, i) => {
@@ -220,6 +226,7 @@ export class LiveSheets implements SheetsRepo {
         range: `${title}!A${row}:ZZ${row}`,
         valueRenderOption: 'UNFORMATTED_VALUE',
       }),
+      { read: true },
     );
     return toCells(res.data.values as Row[] | undefined)[0] ?? [];
   }

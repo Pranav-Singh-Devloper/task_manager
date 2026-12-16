@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PostgresStateStore } from '../../server/services/pgState';
+import { connectionFailed, PostgresStateStore } from '../../server/services/pgState';
 
 /** A stand-in for the database: one table of rows by key, and a count of the queries that reached it. */
 function fakeDb() {
@@ -68,5 +68,42 @@ describe('state kept in Postgres', () => {
     const store = new PostgresStateStore(db as never, 'new@example.com');
     expect(await store.read()).toBeNull();
     expect([...db.rows.keys()].some((k) => k.startsWith('previous-owner-'))).toBe(true);
+  });
+
+  it('tries again when the connection fails (the database waking), but not when the query is wrong', async () => {
+    const db = fakeDb();
+    let drops = 2;
+    const flaky = {
+      query: async (sql: string, params?: unknown[]) => {
+        if (drops > 0) {
+          drops -= 1;
+          throw Object.assign(new Error('Connection terminated unexpectedly'), {});
+        }
+        return db.query(sql, params);
+      },
+    };
+    const store = new PostgresStateStore(flaky as never, 'owner@example.com');
+    store.retryDelayMs = 0;
+    expect(await store.read()).toBeNull();
+
+    const broken = {
+      query: async () => {
+        throw Object.assign(new Error('relation does not exist'), { code: '42P01' });
+      },
+    };
+    let calls = 0;
+    const counted = { query: async () => (calls++, broken.query()) };
+    const bad = new PostgresStateStore(counted as never);
+    bad.retryDelayMs = 0;
+    await expect(bad.read()).rejects.toThrow('relation does not exist');
+    expect(calls).toBe(1);
+  });
+
+  it('knows a connection failure from a query error', () => {
+    expect(connectionFailed(Object.assign(new Error('x'), { code: 'ECONNRESET' }))).toBe(true);
+    expect(connectionFailed(Object.assign(new Error('x'), { code: '57P01' }))).toBe(true);
+    expect(connectionFailed(Object.assign(new Error('x'), { code: '08006' }))).toBe(true);
+    expect(connectionFailed(new Error('timeout exceeded when trying to connect'))).toBe(true);
+    expect(connectionFailed(Object.assign(new Error('x'), { code: '23505' }))).toBe(false);
   });
 });

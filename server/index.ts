@@ -12,6 +12,16 @@ async function main(): Promise<void> {
   const env = loadEnv();
   const logger = createLogger(env.logLevel, !env.isProduction && process.stdout.isTTY);
 
+  // A promise nobody waited for must not take the whole app down (Node stops on one by default): it is logged.
+  process.on('unhandledRejection', (err) => {
+    logger.error({ err }, 'a background step failed and nothing was waiting for it');
+  });
+  // A real crash is logged before the server stops; the host starts it again.
+  process.on('uncaughtException', (err) => {
+    logger.fatal({ err }, 'the server stopped on an unexpected error');
+    process.exit(1);
+  });
+
   const { google, auth } = await createGoogleServices(env);
   const api = createApp({ env, google, logger, auth });
 

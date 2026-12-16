@@ -1,6 +1,6 @@
 import { drive, type drive_v3 } from '@googleapis/drive';
 import type { DriveClient, DriveFile, UploadInput } from '../types';
-import { run, type LiveContext } from './call';
+import { run, UPLOAD_TIMEOUT_MS, type LiveContext } from './call';
 
 const FOLDER = 'application/vnd.google-apps.folder';
 const SHEET = 'application/vnd.google-apps.spreadsheet';
@@ -38,12 +38,19 @@ export class LiveDrive implements DriveClient {
   constructor(private readonly ctx: LiveContext) {}
 
   private async api(): Promise<drive_v3.Drive> {
-    return drive({ version: 'v3', auth: await this.ctx.authClient() });
+    return drive({
+      version: 'v3',
+      auth: await this.ctx.authClient(),
+      // Uploads of up to the upload cap go through this client, so its limit is far longer.
+      timeout: UPLOAD_TIMEOUT_MS,
+    });
   }
 
   async getFile(fileId: string): Promise<DriveFile> {
     const api = await this.api();
-    return toFile((await run(this.ctx, () => api.files.get({ fileId, fields: FIELDS }))).data);
+    return toFile(
+      (await run(this.ctx, () => api.files.get({ fileId, fields: FIELDS }), { read: true })).data,
+    );
   }
 
   async createFolder(name: string, parentId?: string): Promise<DriveFile> {
@@ -94,6 +101,7 @@ export class LiveDrive implements DriveClient {
         pageSize: 100,
         spaces: 'drive',
       }),
+      { read: true },
     );
     return (res.data.files ?? []).map(toFile);
   }

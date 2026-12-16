@@ -19,6 +19,16 @@ import { orderOptionsByUse } from './lookups';
 import type { GoogleServices, TabInfo } from './google/types';
 import { headingKeys, parseRow, serializeRow, type RowRecord } from './rows';
 
+/** How long the last copy of the Sheet may be served while Google cannot be reached. */
+export const STALE_MAX_MS = 6 * 60 * 60_000;
+/** While the last copy is served, how often a fresh read is tried. */
+export const STALE_RETRY_MS = 60_000;
+
+/** A failure that goes away by itself: no network, Google rate-limiting or failing. */
+function passing(err: unknown): boolean {
+  return isGoogleApiError(err) && (err.status === 0 || err.status === 429 || err.status >= 500);
+}
+
 /** Log tabs only grow and are read on demand, so they are not cached. */
 /** _audit only grows and is read on demand. _reschedules and _files are small enough to keep, for counts and search. */
 const NOT_CACHED: string[] = [TAB.audit, TAB.system];
@@ -165,11 +175,37 @@ export class SheetStore {
     return this.clock();
   }
 
-  /** The cached copy, reloaded first if it is older than the TTL. */
+  /**
+   * The cached copy, reloaded first if it is older than the TTL.
+   *
+   * If the reload fails for a reason that passes (no network, Google busy or failing), the last copy read is served
+   * for up to STALE_MAX_MS instead of an error, and no new reload is tried for STALE_RETRY_MS, so a short Google
+   * outage leaves the app readable and fast. Saves still go to Google and fail, so nothing is written to a stale
+   * copy. A sign-in problem is never hidden this way.
+   */
   async snapshot(): Promise<Snapshot> {
-    if (this.snap && this.clock().getTime() - this.snap.loadedAt < this.ttlMs) return this.snap;
-    return this.refresh();
+    const now = this.clock().getTime();
+    if (this.snap && now - this.snap.loadedAt < this.ttlMs) return this.snap;
+    if (this.snap && this.failedAt !== null && now - this.failedAt < STALE_RETRY_MS) {
+      if (now - this.snap.loadedAt < STALE_MAX_MS) return this.snap;
+    }
+    try {
+      return await this.refresh();
+    } catch (err) {
+      if (this.snap && passing(err) && this.clock().getTime() - this.snap.loadedAt < STALE_MAX_MS) {
+        this.failedAt = this.clock().getTime();
+        this.logger.warn(
+          { err, loadedAt: new Date(this.snap.loadedAt).toISOString() },
+          'could not reload the Sheet; serving the last copy read',
+        );
+        return this.snap;
+      }
+      throw err;
+    }
   }
+
+  /** When a reload last failed for a passing reason, while the last copy is being served. */
+  private failedAt: number | null = null;
 
   /** Forces a reload from the Sheet (the Refresh button). Concurrent callers share one load. */
   async refresh(): Promise<Snapshot> {
@@ -258,6 +294,7 @@ export class SheetStore {
       files: groupFiles(fileRecordsOf(rowsOf(TAB.files))),
     };
     this.snap = snap;
+    this.failedAt = null;
     this.groupCounts.clear();
 
     await this.adoptRows(snap, adopt);

@@ -45,6 +45,25 @@ async function prune(store: SheetStore): Promise<void> {
   }
 }
 
+/** How often the app makes a backup by itself, when the database has changed. */
+export const AUTO_BACKUP_EVERY_MS = 20 * 60 * 60_000;
+
+/**
+ * The daily backup: a copy of the database when the newest backup is older than AUTO_BACKUP_EVERY_MS and the
+ * database has changed since. Run by a background job, so a row deleted by mistake, in the app or straight in the
+ * Sheet, can be found again in a copy from the day before. The last 30 backups are kept (about a month).
+ */
+export async function backupIfDue(store: SheetStore): Promise<BackupInfo | null> {
+  const [newest] = await listBackups(store);
+  if (newest) {
+    const age = store.now().getTime() - Date.parse(newest.created_at);
+    if (age < AUTO_BACKUP_EVERY_MS) return null;
+    const database = await store.google.drive.getFile(store.spreadsheetId);
+    if (database.modifiedTime && database.modifiedTime <= newest.created_at) return null;
+  }
+  return backupNow(store, { email: 'daily backup', source: 'job' });
+}
+
 /** Newest first. */
 export async function listBackups(store: SheetStore): Promise<BackupInfo[]> {
   const found = await store.google.drive.findByAppProperties({ ...BACKUP_APP_PROPERTIES });

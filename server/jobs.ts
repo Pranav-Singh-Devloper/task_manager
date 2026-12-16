@@ -1,5 +1,6 @@
 import cron from 'node-cron';
 import type { Logger } from 'pino';
+import { backupIfDue } from './services/admin/backups';
 import type { DataLayer } from './services/data';
 import type { GoogleServices } from './services/google/types';
 
@@ -47,11 +48,14 @@ export function guarded(
 
 export interface JobSet {
   /** Run one job right now, for tests. */
-  run(name: 'calendar-retry' | 'expire-uploads'): Promise<void>;
+  run(name: 'calendar-retry' | 'expire-uploads' | 'daily-backup'): Promise<void>;
   stop(): void;
 }
 
-/** The background jobs for the first release (§13): retry the calendar every 5 minutes, clear stale uploads hourly. */
+/**
+ * The background jobs (§13): retry the calendar every 5 minutes, clear stale uploads hourly, and once a day copy the
+ * database into the backups folder.
+ */
 export function startJobs(data: DataLayer, google: GoogleServices, logger: Logger): JobSet {
   const retry = guarded('calendar-retry', google, logger, async () => {
     const ctx = await data.use();
@@ -67,17 +71,27 @@ export function startJobs(data: DataLayer, google: GoogleServices, logger: Logge
     const n = await ctx.files.expirePending();
     return n === 0 ? undefined : `Removed ${n} unsaved upload${n === 1 ? '' : 's'}`;
   });
+  const backup = guarded('daily-backup', google, logger, async () => {
+    const ctx = await data.use();
+    const made = await backupIfDue(ctx.store);
+    return made ? `Saved ${made.name}` : undefined;
+  });
   const tasks = [
     cron.schedule('*/5 * * * *', () => void retry()),
     cron.schedule('0 * * * *', () => void expire()),
+    // Checked hourly; a backup is only made when the last one is a day old and something changed.
+    cron.schedule('30 * * * *', () => void backup()),
   ];
   // A host that sleeps when idle (Render's free plan) starts the server fresh on the next visit, so catch up then.
   const catchUp = setTimeout(() => {
-    void retry().then(() => expire());
+    void retry()
+      .then(() => expire())
+      .then(() => backup());
   }, 30_000);
   catchUp.unref();
   return {
-    run: (name) => (name === 'calendar-retry' ? retry() : expire()),
+    run: (name) =>
+      name === 'calendar-retry' ? retry() : name === 'expire-uploads' ? expire() : backup(),
     stop: () => {
       clearTimeout(catchUp);
       tasks.forEach((t) => t.stop());

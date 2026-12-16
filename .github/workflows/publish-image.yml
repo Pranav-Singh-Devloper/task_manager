@@ -1,55 +1,93 @@
 name: Publish image
 
-# Builds the app image on GitHub's machines (a 1 GB VM can't build it) and publishes it
-# to ghcr.io so the small server only has to pull it.
+# Builds the app image on GitHub's machines and publishes it to ghcr.io, then tells Render to deploy it and waits
+# until the new version is really serving and can read the owner's Sheet.
+#
+# It runs only after CI has passed on main, so a change that breaks a test never reaches the live app (on 5 and 16
+# December the image was published while CI was failing). For an urgent fix, run it by hand (Actions, Publish image,
+# Run workflow): that skips the wait for CI.
 on:
-  push:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [main]
-    paths:
-      - Dockerfile
-      - package.json
-      - package-lock.json
-      - app/**
-      - components/**
-      - lib/**
-      - server/**
-      - shared/**
-      - messages/**
-      - i18n/**
-      - public/**
-      - next.config.mjs
-      - tsconfig*.json
-      - .github/workflows/publish-image.yml
   workflow_dispatch:
 
 permissions:
   contents: read
   packages: write
 
+# One deploy at a time; a newer one waits instead of racing the older.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
 jobs:
   image:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
+    env:
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+      APP: https://personal-manager-e1np.onrender.com
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # Tagged with the commit as well as latest, so an older image can be put back by hand if ever needed.
       - uses: docker/build-push-action@v6
         with:
           context: .
           platforms: linux/amd64
           push: true
-          tags: ghcr.io/pranav-singh-devloper/task_manager:latest
+          build-args: APP_BUILD=${{ env.SHA }}
+          tags: |
+            ghcr.io/pranav-singh-devloper/task_manager:latest
+            ghcr.io/pranav-singh-devloper/task_manager:${{ env.SHA }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
       # Render pulls the new image when its deploy hook is called. The hook is a secret (RENDER_DEPLOY_HOOK);
-      # without it this step does nothing.
+      # without it this step and the checks after it do nothing.
       - name: Tell Render to deploy
+        id: hook
         env:
           HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
         run: |
-          if [ -n "$HOOK" ]; then curl -fsS -X POST "$HOOK" > /dev/null && echo "Render deploy started"; else echo "No Render deploy hook set"; fi
+          if [ -n "$HOOK" ]; then
+            curl -fsS -X POST "$HOOK" > /dev/null && echo "Render deploy started"
+            echo "deployed=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "No Render deploy hook set"
+          fi
+      # A deploy that never goes live (the image does not start, or Render is stuck) fails this run, and GitHub
+      # emails the repository owner. Render keeps the old version serving meanwhile.
+      - name: Wait for the new version to go live
+        if: steps.hook.outputs.deployed == 'yes'
+        run: |
+          for i in $(seq 1 60); do
+            build=$(curl -s --max-time 60 "$APP/api/health" | sed -n 's/.*"build":"\([^"]*\)".*/\1/p')
+            if [ "$build" = "$SHA" ]; then echo "Live after about $((i * 20)) seconds"; exit 0; fi
+            sleep 20
+          done
+          echo "::error::The new version did not go live within 20 minutes. The previous version is still serving; check Render's events."
+          exit 1
+      - name: Check the live app can read the owner's Sheet
+        if: steps.hook.outputs.deployed == 'yes'
+        run: |
+          for attempt in 1 2 3; do
+            code=$(curl -s -o body.json -w '%{http_code}' --max-time 90 "$APP/api/health/deep" || echo 000)
+            echo "Attempt $attempt: HTTP $code"
+            if [ "$code" = "200" ]; then cat body.json; exit 0; fi
+            sleep 30
+          done
+          cat body.json 2>/dev/null || true
+          echo "::error::The new version is live but cannot read the owner's Sheet."
+          exit 1
