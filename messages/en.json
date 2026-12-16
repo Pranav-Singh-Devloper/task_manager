@@ -925,7 +925,8 @@
     "signOutAnyway": "Sign out and lose them",
     "signOutCancel": "Stay signed in",
     "titleSignIn": "Google has signed the app out, so the newest data can't be fetched.",
-    "titleGoogle": "Google isn't answering right now, so the newest data can't be fetched."
+    "titleGoogle": "Google isn't answering right now, so the newest data can't be fetched.",
+    "titleServer": "The server has a problem right now, so the newest data can't be fetched."
   },
   "install": {
     "button": "Install on this computer",

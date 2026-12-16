@@ -20,7 +20,7 @@ import {
   refreshInterval,
   subscribeCopy,
 } from '@/lib/offline/copy';
-import { flushOutbox, loadOutbox } from '@/lib/offline/outbox';
+import { currentOutbox, flushOutbox, loadOutbox } from '@/lib/offline/outbox';
 import { warmPages } from '@/lib/offline/pages';
 import { Button } from '../ui/button';
 
@@ -54,6 +54,13 @@ export function OfflineBanner() {
     const timer = setInterval(() => {
       if (connection() === 'online') refreshIfOld();
     }, refreshInterval);
+    // Changes still waiting are tried again every minute while the server can be reached, not only on reconnect.
+    const retry = setInterval(() => {
+      if (connection() === 'online' && currentOutbox().some((i) => i.state === 'waiting'))
+        void flushOutbox().then((sent) => (sent > 0 ? client.invalidateQueries() : undefined));
+    }, 60_000);
+    // Ask the browser never to clear the copy and the waiting changes to make room (granted to installed apps).
+    void navigator.storage?.persist?.().catch(() => false);
     const visible = () => {
       if (document.visibilityState === 'visible' && connection() === 'online') refreshIfOld();
     };
@@ -67,6 +74,7 @@ export function OfflineBanner() {
     });
     return () => {
       clearInterval(timer);
+      clearInterval(retry);
       document.removeEventListener('visibilitychange', visible);
       off();
     };
@@ -75,7 +83,13 @@ export function OfflineBanner() {
   if (state === 'online' && !trouble) return null;
   // Why the copy is shown: the server can't be reached, or it can but Google can't give it the data.
   const title =
-    state === 'offline' ? t('title') : trouble === 'signin' ? t('titleSignIn') : t('titleGoogle');
+    state === 'offline'
+      ? t('title')
+      : trouble === 'signin'
+        ? t('titleSignIn')
+        : trouble === 'google'
+          ? t('titleGoogle')
+          : t('titleServer');
   const sheet = copy ? `https://docs.google.com/spreadsheets/d/${copy.spreadsheetId}` : null;
   return (
     <div

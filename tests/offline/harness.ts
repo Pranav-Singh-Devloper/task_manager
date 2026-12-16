@@ -15,8 +15,9 @@ import path from 'node:path';
  * - signin / google: the server is up, but Google refuses: every data request gets "please sign in with Google
  *   again" (401) or "couldn't reach Google" (503), as on 2026-12-14 to 16. Pages, the health check and the session
  *   still work.
+ * - broken: the same, but the server itself fails (500), as when its own database is down.
  */
-export type Mode = 'up' | 'down' | 'waking' | 'signin' | 'google';
+export type Mode = 'up' | 'down' | 'waking' | 'signin' | 'google' | 'broken';
 
 export interface Harness {
   base: string;
@@ -81,18 +82,22 @@ export async function startHarness(): Promise<Harness> {
     if (mode === 'down') return req.socket.destroy();
     const url = req.url ?? '';
     if (
-      (mode === 'signin' || mode === 'google') &&
+      (mode === 'signin' || mode === 'google' || mode === 'broken') &&
       url.startsWith('/api/') &&
       !url.startsWith('/api/health') &&
       !url.startsWith('/api/auth/')
     ) {
-      res.writeHead(mode === 'signin' ? 401 : 503, { 'content-type': 'application/json' });
+      res.writeHead(mode === 'signin' ? 401 : mode === 'broken' ? 500 : 503, {
+        'content-type': 'application/json',
+      });
       return res.end(
         JSON.stringify({
           error:
             mode === 'signin'
               ? { code: 'needs_sign_in', message: 'Please sign in with Google again.' }
-              : { code: 'google_unavailable', message: "We couldn't reach Google right now." },
+              : mode === 'broken'
+                ? { code: 'error', message: 'Something went wrong on our side.' }
+                : { code: 'google_unavailable', message: "We couldn't reach Google right now." },
         }),
       );
     }

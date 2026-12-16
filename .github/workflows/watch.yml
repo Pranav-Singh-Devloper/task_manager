@@ -1,0 +1,39 @@
+name: Watch the live app
+
+# Every 4 hours, asks the live app whether it can really read the owner's Google Sheet (/api/health/deep). If it
+# can't (Google signed the app out, a permission is missing, Google or the server is failing), this run fails and
+# GitHub emails the repository owner, so a problem is found within hours instead of by the owner of the data
+# (2026-12-14 to 16 went unnoticed for two days). Waking Render's free service 6 times a day costs a few minutes of
+# its free hours.
+on:
+  schedule:
+    - cron: '17 */4 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Ask the live app whether it can reach Google
+        env:
+          URL: https://personal-manager-e1np.onrender.com/api/health/deep
+        run: |
+          for attempt in 1 2 3 4 5 6; do
+            code=$(curl -s -o body.json -w '%{http_code}' --max-time 90 "$URL" || echo 000)
+            echo "Attempt $attempt: HTTP $code"
+            if [ "$code" = "200" ]; then cat body.json; exit 0; fi
+            # Our own answer that Google needs a new sign-in will not change by waiting.
+            if grep -q '"needs_sign_in"' body.json 2>/dev/null; then
+              cat body.json
+              echo "::error::The app is signed out of Google. The owner must sign in again (tick every box)."
+              exit 1
+            fi
+            # Render waking the service, or a passing error: wait and ask again.
+            sleep 30
+          done
+          cat body.json 2>/dev/null || true
+          echo "::error::The live app could not read the owner's Google Sheet for several minutes."
+          exit 1

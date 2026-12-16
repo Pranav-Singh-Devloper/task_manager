@@ -227,36 +227,37 @@ test.describe('a short name', () => {
   });
 });
 
-test.describe('changing a list in place', () => {
-  async function freshList(page: Page, rows: { name: string; date: string }[]) {
-    const headers = { 'X-Requested-With': 'mm' };
-    const made = await page.request.post('/api/admin/trackers', {
+/** A new list of its own with a date and a notes column, so tests running at the same time can't touch it. */
+async function freshList(page: Page, rows: { name: string; date: string }[]) {
+  const headers = { 'X-Requested-With': 'mm' };
+  const made = await page.request.post('/api/admin/trackers', {
+    headers,
+    data: { name: `Bids ${uid()}`, item_name: 'bid', color: '#1D4ED8' },
+  });
+  const { tracker } = (await made.json()) as { tracker: { slug: string; name: string } };
+  for (const [label, type] of [
+    ['Bid due', 'date'],
+    ['Notes', 'long_text'],
+  ] as const) {
+    await page.request.post('/api/admin/fields', {
       headers,
-      data: { name: `Bids ${uid()}`, item_name: 'bid', color: '#1D4ED8' },
+      data: { category: tracker.slug, label, type, show_in_table: true },
     });
-    const { tracker } = (await made.json()) as { tracker: { slug: string; name: string } };
-    for (const [label, type] of [
-      ['Bid due', 'date'],
-      ['Notes', 'long_text'],
-    ] as const) {
-      await page.request.post('/api/admin/fields', {
-        headers,
-        data: { category: tracker.slug, label, type, show_in_table: true },
-      });
-    }
-    await page.request.patch(`/api/admin/trackers/${tracker.slug}`, {
-      headers,
-      data: { roles: { due_key: 'bid_due' } },
-    });
-    for (const r of rows)
-      await page.request.post(`/api/trackers/${tracker.slug}/rows`, {
-        headers,
-        data: { id: ulid(), values: { name: r.name, bid_due: r.date } },
-      });
-    await openList(page, tracker.slug, tracker.name);
-    return tracker;
   }
+  await page.request.patch(`/api/admin/trackers/${tracker.slug}`, {
+    headers,
+    data: { roles: { due_key: 'bid_due' } },
+  });
+  for (const r of rows)
+    await page.request.post(`/api/trackers/${tracker.slug}/rows`, {
+      headers,
+      data: { id: ulid(), values: { name: r.name, bid_due: r.date } },
+    });
+  await openList(page, tracker.slug, tracker.name);
+  return tracker;
+}
 
+test.describe('changing a list in place', () => {
   test('a row’s date and notes are changed from the list with Edit', async ({ page }) => {
     const tracker = await freshList(page, [{ name: 'Ring road', date: '2030-03-01' }]);
     await page.getByRole('button', { name: 'Edit Ring road' }).locator('visible=true').click();
@@ -538,11 +539,16 @@ test.describe('columns and dragging', () => {
     isMobile,
   }) => {
     test.skip(isMobile, 'on a phone the ↑ and ↓ buttons are checked above');
-    await openList(page, 'award_plan', 'Award Plan');
+    // A list of its own, so tests running at the same time can't change its order.
+    const tracker = await freshList(page, [
+      { name: 'Drag first', date: '2030-01-01' },
+      { name: 'Drag second', date: '2030-02-01' },
+      { name: 'Drag third', date: '2030-03-01' },
+    ]);
     // The numbers folded away, so every row is on the screen to be dragged.
     await page.getByRole('button', { name: 'Hide the numbers' }).click();
     await page.getByRole('button', { name: 'Arrange rows' }).click();
-    const names = () => rowLinks(page, 'award_plan').allTextContents();
+    const names = () => rowLinks(page, tracker.slug).allTextContents();
     const start = await names();
     const handles = page.locator('table:visible').getByRole('button', { name: /^Drag / });
     const from = (await handles.last().boundingBox())!;

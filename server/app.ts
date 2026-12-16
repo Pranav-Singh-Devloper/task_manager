@@ -36,18 +36,19 @@ export function createApp({ env, google, logger, auth }: AppDeps): Express {
   app.use(helmet({ contentSecurityPolicy: false }));
   app.use(express.json({ limit: '1mb' }));
 
-  const api = express.Router();
-  api.use(healthRouter(env, google));
-  api.use('/auth', authRouter({ env, google, auth, logger }));
-  // Everything below needs a signed-in user, and mutating requests need the CSRF header.
-  api.use(requireSession(env));
-  api.use(recoverRouter(google));
   const data = new DataLayer(google, {
     logger,
     appUrl: env.appUrl,
     maxUploadMb: env.maxUploadMb,
   });
   app.locals.data = data;
+
+  const api = express.Router();
+  api.use(healthRouter(env, google, data));
+  api.use('/auth', authRouter({ env, google, auth, logger }));
+  // Everything below needs a signed-in user, and mutating requests need the CSRF header.
+  api.use(requireSession(env));
+  api.use(recoverRouter(google));
   api.use(metaRouter(data));
   api.use(meetingsRouter(data));
   api.use(trackersRouter(data));

@@ -18,7 +18,7 @@ const PAGE_WAIT_MS = 4000;
 const DOWN_FOR_MS = 30_000;
 /** A saved page is fetched again by warm-up only when it is older than this. */
 const WARM_AGE_MS = 6 * 60 * 60 * 1000;
-const MAX_STATIC = 600;
+const MAX_STATIC = 1500;
 
 let downUntil = 0;
 
@@ -38,9 +38,37 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(keys.filter((k) => !KEEP.includes(k)).map((k) => caches.delete(k))),
       )
-      .then(() => self.clients.claim()),
+      .then(() => self.clients.claim())
+      // The whole app is saved in the background; a failure (offline) is tried again at the next warm-up.
+      .then(() => {
+        precacheAll().catch(() => undefined);
+      }),
   );
 });
+
+/**
+ * Saves every built file of the app (the list is made at build time: scripts/precache-list.mjs), so every screen
+ * opens without the server, even ones never opened before. Only files not saved yet are fetched: a few MB once per
+ * update. Files of older builds stay (pages saved before the update still use them) until the oldest are dropped
+ * past MAX_STATIC files.
+ */
+async function precacheAll() {
+  const res = await fetch('/precache.json', { cache: 'no-store' });
+  if (!res.ok) return;
+  const { files } = await res.json();
+  if (!Array.isArray(files)) return;
+  const cache = await caches.open(STATIC);
+  const have = new Set((await cache.keys()).map((r) => new URL(r.url).pathname));
+  for (const file of files) {
+    if (typeof file !== 'string' || !file.startsWith('/_next/static/') || have.has(file)) continue;
+    try {
+      const r = await fetch(file);
+      if (r.ok) await cache.put(file, r);
+    } catch {
+      return; // offline again: the next warm-up carries on
+    }
+  }
+}
 
 /** The saved-page key for an address: dynamic parts replaced by their placeholder, the query left out. */
 function pageKey(pathname) {
@@ -248,7 +276,11 @@ async function warm(paths) {
 self.addEventListener('message', (event) => {
   const data = event.data || {};
   if (data.type === 'warm' && Array.isArray(data.paths)) {
-    event.waitUntil(warm(data.paths.filter((p) => typeof p === 'string' && p.startsWith('/'))));
+    event.waitUntil(
+      warm(data.paths.filter((p) => typeof p === 'string' && p.startsWith('/'))).then(() =>
+        precacheAll().catch(() => undefined),
+      ),
+    );
   }
   if (data.type === 'forget') {
     event.waitUntil(caches.delete(PAGES));

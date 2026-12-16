@@ -566,3 +566,21 @@ describe('finding meetings over HTTP', () => {
     expect(list[0].reschedule_count).toBe(1);
   });
 });
+
+describe('deep health check', () => {
+  it('says the Sheet can really be read, and says nothing else', async () => {
+    s = await startServer({ seed: 'demo' });
+    // Before the owner has signed in, there is no database yet.
+    const before = await s.get('/api/health/deep');
+    expect(before.status).toBe(503);
+    expect((await before.json()).google).toBe('not_set_up');
+  });
+
+  it('answers 200 once the owner has set the app up', async () => {
+    s = await startServer({ seed: 'demo' });
+    await s.signIn();
+    const res = await s.get('/api/health/deep');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true, google: 'mock' });
+  });
+});

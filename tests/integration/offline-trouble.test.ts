@@ -101,6 +101,31 @@ describe('when the server is up but Google is not', () => {
     );
   });
 
+  it('a change the server keeps failing on is set aside after five tries, so it holds up nothing', async () => {
+    googleAnswer = { status: 500, code: 'error' };
+    const lists = await api<{ trackers: { tracker: { slug: string } }[] }>('/trackers/summary');
+    expect(dataTrouble()).toBe('server');
+    const slug = lists.trackers[0]!.tracker.slug;
+    const { rows } = await api<{ rows: TrackerRow[] }>(`/trackers/${slug}/rows`);
+    const row = rows[0]!;
+    const meta = await api<{
+      trackerFields: { category_slug: string; key: string; type: string }[];
+    }>('/meta');
+    const note = meta.trackerFields.find(
+      (f) => f.category_slug === slug && f.type === 'long_text',
+    )!;
+    await api(`/trackers/${slug}/rows/${row.id}`, {
+      method: 'PATCH',
+      body: { rev: row.rev, values: { [note.key]: 'The server fails on this' } },
+    });
+    for (let i = 0; i < 4; i += 1) {
+      await flushOutbox();
+      expect(currentOutbox()[0]?.state).toBe('waiting');
+    }
+    await flushOutbox();
+    expect(currentOutbox()[0]).toMatchObject({ state: 'failed', tries: 5 });
+  });
+
   it('a request that is simply wrong is still an error, not hidden behind the copy', async () => {
     await expect(api('/meetings/01ARZ3NDEKTSV4RRFFQ69G5FAV/history')).rejects.toMatchObject({
       status: 404,

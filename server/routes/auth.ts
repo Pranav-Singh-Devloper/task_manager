@@ -88,9 +88,15 @@ export function authRouter({ env, google, auth, logger }: AuthDeps): Router {
         await auth.saveOwner(grant.refreshToken, grant.scopes, identity.email);
       }
       try {
+        // Also proves the new sign-in can really open the Sheet before the owner is let in.
         await bootstrap(google, { spreadsheetId: env.spreadsheetId });
       } catch (err) {
         logger.error({ err }, 'first-run setup failed');
+        // A new sign-in that can't open the Sheet must not replace one that could.
+        if (grant?.refreshToken && state?.refreshTokenEnc && !state.tokenInvalid) {
+          await google.state.write(state);
+          logger.warn('kept the earlier Google sign-in: the new one could not open the Sheet');
+        }
         res.redirect(loginUrl('setup_failed', identity.email));
         return;
       }

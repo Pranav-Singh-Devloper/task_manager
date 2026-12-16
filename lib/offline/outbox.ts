@@ -1,7 +1,14 @@
 import { rowName } from '@/shared/trackerKpis';
 import type { FieldValue } from '@/shared/types';
 import { NetworkError } from '../api-errors';
-import { connection, markOffline, notFromServer, setTrouble, troubleOf } from './connection';
+import {
+  connection,
+  dataTrouble,
+  markOffline,
+  notFromServer,
+  setTrouble,
+  troubleOf,
+} from './connection';
 import { applyChange, alreadyThere, targetOf, requestOf, type Change } from './changes';
 import { currentCopy, loadCopy, saveCopy, setCopyTransform } from './copy';
 import { idbGet, idbSet } from './idb';
@@ -29,6 +36,8 @@ export interface Waiting {
   theirs?: Record<string, FieldValue>;
   /** The revision to send with, once the owner chose to keep this version. */
   rev?: number;
+  /** How many times sending it met a server failure. */
+  tries?: number;
 }
 
 const KEY = 'outbox';
@@ -141,8 +150,9 @@ export async function queueChange(change: Change): Promise<unknown> {
         state: 'waiting',
       },
     ]);
-    // Reachable after all (it waited behind earlier changes): send now.
-    if (connection() === 'online') void flushOutbox();
+    // Reachable after all (it waited behind earlier changes): send now. Not while the server or Google is known to be
+    // failing: the retry every minute, or the next good answer, sends it.
+    if (connection() === 'online' && !dataTrouble()) void flushOutbox();
   }
   return applied.response;
 }
@@ -236,10 +246,23 @@ export function flushOutbox(): Promise<number> {
         const data = (await res.json().catch(() => null)) as {
           error?: { code?: string; message?: string };
         } | null;
-        // Google can't take changes now (its sign-in ended, or it is down): keep everything, try again later.
+        // Google can't take changes now (its sign-in ended, or it is down), or the server is failing: keep everything
+        // and try again later. A change the server keeps failing on (the same error five times) is set aside, so it
+        // can't hold up the changes behind it; the owner sees it with the server's words and can remove it.
         const trouble = troubleOf(res.status, data?.error?.code);
         if (trouble) {
           setTrouble(trouble);
+          const tries = (item.tries ?? 0) + 1;
+          if (trouble === 'server' && res.status === 500 && tries >= 5) {
+            blocked.add(item.target);
+            await update(item.key, {
+              state: 'failed',
+              tries,
+              problem: data?.error?.message ?? 'The server did not accept this change.',
+            });
+            continue;
+          }
+          await update(item.key, { tries });
           break;
         }
 

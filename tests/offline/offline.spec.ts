@@ -267,3 +267,39 @@ for (const [mode, title] of [
     ).toBe(text);
   });
 }
+
+test('the whole app is saved on the computer, so a screen never opened works offline too', async ({
+  page,
+}) => {
+  await prepare(page);
+  // Every built file listed for this version is in the saved copy.
+  await expect
+    .poll(
+      () =>
+        page.evaluate(async () => {
+          const { files } = (await (await fetch('/precache.json')).json()) as { files: string[] };
+          const cache = await caches.open('mm-static-v1');
+          const have = new Set((await cache.keys()).map((r) => new URL(r.url).pathname));
+          return files.filter((f) => !have.has(f)).length;
+        }),
+      { timeout: 60_000 },
+    )
+    .toBe(0);
+
+  h.setMode('down');
+  await page.goto(`${h.base}/meetings`);
+  await expect(banner(page)).toBeVisible();
+  // The calendar view is loaded only when it is first shown: it was never opened while online.
+  await page.getByRole('button', { name: 'Calendar', exact: true }).click();
+  await expect(page.locator('.fc')).toBeVisible();
+});
+
+test('when the server itself fails, the copy is shown too', async ({ page }) => {
+  const copy = await prepare(page);
+  const list = copy.trackers.find((t) => t.rows.length > 1)!;
+  h.setMode('broken');
+  await page.goto(`${h.base}/trackers/${list.tracker.slug}`);
+  await expect(page.getByText('The server has a problem right now')).toBeVisible();
+  await expect(page.getByRole('heading', { name: list.tracker.name, level: 1 })).toBeVisible();
+  await expect(page.getByRole('row').nth(1)).toBeVisible();
+});

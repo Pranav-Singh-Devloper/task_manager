@@ -97,12 +97,12 @@ if (typeof window !== 'undefined') {
 }
 
 /**
- * The server answers, but cannot get the data from Google: the owner's Google sign-in ended or lacks a permission
- * ('signin'), or Google itself is failing ('google'). Then too the copy on the device is shown and changes wait on
+ * The server answers, but cannot get the data: the owner's Google sign-in ended or lacks a permission ('signin'),
+ * Google itself is failing ('google'), or the server is failing ('server'). Then too the copy on the device is shown and changes wait on
  * it (2026-12-16: for two days the server answered "please sign in with Google again" to every request, and the app
  * showed nothing, because it only fell back to the copy when the server could not be reached at all).
  */
-export type Trouble = 'signin' | 'google' | null;
+export type Trouble = 'signin' | 'google' | 'server' | null;
 
 let trouble: Trouble = null;
 const troubleListeners = new Set<() => void>();
@@ -120,10 +120,15 @@ export function setTrouble(next: Trouble): void {
   for (const l of troubleListeners) l();
 }
 
-/** An error answer from our server that means "Google can't give the data now", not "this request is wrong". */
+/**
+ * An error answer from our server that means "the data can't be had right now", not "this request is wrong": then the
+ * copy on the device answers. Any server failure counts (its database for the sign-in, a bug), except the two that
+ * have their own way out (a missing spreadsheet, an app not set up yet).
+ */
 export function troubleOf(status: number, code: string | undefined): Trouble {
   if (code === 'needs_sign_in') return 'signin';
-  if (code === 'google_unavailable' || status === 502 || status === 503 || status === 504)
-    return 'google';
+  if (code === 'google_unavailable') return 'google';
+  if (code === 'database_missing' || code === 'not_set_up') return null;
+  if (status >= 500) return 'server';
   return null;
 }
