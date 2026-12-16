@@ -420,7 +420,7 @@
     "differentAccount": "Use a different account",
     "wrong_account": "You signed in as {email}. This app is set up for a different Google account.",
     "not_set_up": "The app isn't set up yet. The owner needs to sign in once first.",
-    "missing_scope": "The app needs permission to use your Google Calendar and Drive. Please sign in again and leave both boxes ticked.",
+    "missing_scope": "The app needs to use your Google Sheet, Drive and Calendar. Please sign in again, and when Google asks what the app may use, tick every box (or “Select all”).",
     "setup_failed": "We couldn't finish setting up your database. Nothing was lost. Please try again in a minute.",
     "cancelled": "Sign-in was cancelled. You can try again whenever you are ready.",
     "try_again": "Something went wrong while signing in. Please try again.",
@@ -428,8 +428,10 @@
     "privacyLink": "Privacy policy"
   },
   "banner": {
-    "signInAgain": "Please sign in with Google again.",
-    "signIn": "Sign in"
+    "signInAgain": "Please sign in with Google again, so the app can reach your Sheet, Drive and Calendar.",
+    "signIn": "Sign in",
+    "tickEveryBox": "When Google asks what the app may use, tick every box (or “Select all”), then Continue. Until then you see the copy saved on this computer, and your changes wait on it.",
+    "ownerMustSignIn": "The owner's Google sign-in has ended. Until the owner signs in again, you see the copy saved on this computer."
   },
   "form": {
     "sectionWhen": "When",
@@ -731,7 +733,9 @@
     "meetingsIncomplete": "{count, plural, one {1 meeting is missing details} other {# meetings are missing details}}",
     "meetingsWaiting": "{count, plural, one {1 case is waiting for a next date} other {# cases are waiting for a next date}}",
     "meetingsUnsynced": "{count, plural, one {1 meeting is not on the calendar} other {# meetings are not on the calendar}}",
-    "alertLine": "{name}: {what}"
+    "alertLine": "{name}: {what}",
+    "loadFailed": "Your data couldn't be loaded just now.",
+    "tryAgain": "Try again"
   },
   "trackers": {
     "loading": "Loading…",
@@ -893,7 +897,7 @@
     "openSheet": "Open my Google Sheet",
     "tryAgain": "Check again",
     "checking": "Checking…",
-    "waiting": "{count, plural, one {# change is} other {# changes are}} saved on this computer. They will be sent to your Google Sheet when the server is back.",
+    "waiting": "{count, plural, one {# change is} other {# changes are}} saved on this computer. They will be sent to your Google Sheet as soon as it can be reached.",
     "sending": "{count, plural, one {# change made offline is} other {# changes made offline are}} being sent to your Google Sheet.",
     "sendNow": "Send now",
     "stuckLabel": "A change that was not sent",
@@ -919,7 +923,9 @@
     },
     "signOutWaiting": "{count, plural, one {# change has} other {# changes have}} not been sent yet. Sign out anyway and lose {count, plural, one {it} other {them}}?",
     "signOutAnyway": "Sign out and lose them",
-    "signOutCancel": "Stay signed in"
+    "signOutCancel": "Stay signed in",
+    "titleSignIn": "Google has signed the app out, so the newest data can't be fetched.",
+    "titleGoogle": "Google isn't answering right now, so the newest data can't be fetched."
   },
   "install": {
     "button": "Install on this computer",

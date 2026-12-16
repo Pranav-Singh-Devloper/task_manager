@@ -15,7 +15,13 @@ import {
 import { bootstrap } from '../services/bootstrap';
 import { GoogleAuth, hasOwnerScopes } from '../services/google/auth';
 import type { GoogleServices } from '../services/google/types';
-import { decideSignIn, needsSignIn, ownerIsReady, type Identity } from '../services/signIn';
+import {
+  decideSignIn,
+  needsSignIn,
+  ownerIsReady,
+  scopesAfterSignIn,
+  type Identity,
+} from '../services/signIn';
 
 const OAUTH_COOKIE = 'mm_oauth';
 const OAUTH_COOKIE_PATH = '/api/auth';
@@ -69,7 +75,7 @@ export function authRouter({ env, google, auth, logger }: AuthDeps): Router {
 
     if (decision.role === 'owner') {
       if (auth && grant) {
-        const scopes = [...new Set([...(state?.grantedScopes ?? []), ...grant.scopes])];
+        const scopes = scopesAfterSignIn(state, grant);
         if (!hasOwnerScopes(scopes)) {
           // Google lets people untick individual permissions; without both the app cannot work.
           res.redirect(loginUrl('missing_scope', identity.email));

@@ -95,3 +95,35 @@ if (typeof window !== 'undefined') {
     if (document.visibilityState === 'visible' && state === 'offline') void probe();
   });
 }
+
+/**
+ * The server answers, but cannot get the data from Google: the owner's Google sign-in ended or lacks a permission
+ * ('signin'), or Google itself is failing ('google'). Then too the copy on the device is shown and changes wait on
+ * it (2026-12-16: for two days the server answered "please sign in with Google again" to every request, and the app
+ * showed nothing, because it only fell back to the copy when the server could not be reached at all).
+ */
+export type Trouble = 'signin' | 'google' | null;
+
+let trouble: Trouble = null;
+const troubleListeners = new Set<() => void>();
+
+export const dataTrouble = (): Trouble => trouble;
+
+export function subscribeTrouble(listener: () => void): () => void {
+  troubleListeners.add(listener);
+  return () => troubleListeners.delete(listener);
+}
+
+export function setTrouble(next: Trouble): void {
+  if (trouble === next) return;
+  trouble = next;
+  for (const l of troubleListeners) l();
+}
+
+/** An error answer from our server that means "Google can't give the data now", not "this request is wrong". */
+export function troubleOf(status: number, code: string | undefined): Trouble {
+  if (code === 'needs_sign_in') return 'signin';
+  if (code === 'google_unavailable' || status === 502 || status === 503 || status === 504)
+    return 'google';
+  return null;
+}

@@ -3,7 +3,13 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { useState, useSyncExternalStore } from 'react';
-import { connection, subscribeConnection, type Connection } from '@/lib/offline/connection';
+import {
+  connection,
+  dataTrouble,
+  subscribeConnection,
+  subscribeTrouble,
+  type Connection,
+} from '@/lib/offline/connection';
 import { currentCopy, refreshCopy } from '@/lib/offline/copy';
 import {
   currentOutbox,
@@ -31,6 +37,9 @@ export function PendingChanges() {
   const client = useQueryClient();
   const items = useSyncExternalStore(subscribeOutbox, currentOutbox, () => none);
   const state = useSyncExternalStore(subscribeConnection, connection, serverConnection);
+  const trouble = useSyncExternalStore(subscribeTrouble, dataTrouble, () => null);
+  // Sending only while the server can be reached and Google takes changes; otherwise they wait.
+  const sending = state === 'online' && !trouble;
   const [busy, setBusy] = useState(false);
 
   const waiting = items.filter((i) => i.state === 'waiting');
@@ -78,11 +87,11 @@ export function PendingChanges() {
           className="flex flex-wrap items-center gap-3 rounded-xl border-ui border-line bg-surface p-4"
         >
           <p className="min-w-0 flex-1 font-semibold">
-            {state === 'online'
+            {sending
               ? t('sending', { count: waiting.length })
               : t('waiting', { count: waiting.length })}
           </p>
-          {state === 'online' && (
+          {sending && (
             <Button disabled={busy} onClick={() => void settle(async () => undefined)}>
               {t('sendNow')}
             </Button>

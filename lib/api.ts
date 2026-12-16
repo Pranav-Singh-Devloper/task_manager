@@ -1,11 +1,19 @@
 import type { ValidationIssue } from '@/shared/types';
 import { ApiError, NetworkError } from './api-errors';
 import { reportDatabaseMissing } from './db-missing';
-import { connection, markOffline, markOnline, notFromServer } from './offline/connection';
+import {
+  connection,
+  dataTrouble,
+  markOffline,
+  markOnline,
+  notFromServer,
+  setTrouble,
+  troubleOf,
+} from './offline/connection';
 import { copyAfterChange, currentCopy, loadCopy } from './offline/copy';
 import { changeOf, type Change } from './offline/changes';
 import { answerLocally, NotKeptOffline } from './offline/local';
-import { queueChange, waitingFor } from './offline/outbox';
+import { currentOutbox, flushOutbox, queueChange, waitingFor } from './offline/outbox';
 
 export { ApiError, NetworkError } from './api-errors';
 
@@ -97,6 +105,17 @@ export async function api<T>(path: string, { method = 'GET', body }: Options = {
       } | null
     )?.error;
     if (e?.code === 'database_missing') reportDatabaseMissing();
+    // The server is up but Google can't give the data (sign-in ended, a permission missing, Google down): show the
+    // copy on the device and keep changes on it, as when the server can't be reached at all.
+    const trouble = troubleOf(res.status, e?.code);
+    if (trouble) {
+      setTrouble(trouble);
+      if (change) return (await queueChange(change)) as T;
+      if (read) {
+        const local = await fromCopy<T>(path);
+        if (local !== undefined) return local;
+      }
+    }
     throw new ApiError(
       res.status,
       e?.code ?? 'error',
@@ -106,6 +125,11 @@ export async function api<T>(path: string, { method = 'GET', body }: Options = {
     );
   }
   if (!read) copyAfterChange();
+  // Google answers again: stop showing the copy, and send what waited.
+  if (dataTrouble()) {
+    setTrouble(null);
+    if (currentOutbox().some((i) => i.state === 'waiting')) void flushOutbox();
+  }
   return data as T;
 }
 

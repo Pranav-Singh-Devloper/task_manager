@@ -12,8 +12,11 @@ import path from 'node:path';
  * - down: every connection is cut (the VM is off, or the internet is gone);
  * - waking: Render's free plan starting up: pages get its "Application loading" page (503, HTML), everything else
  *   waits with no answer.
+ * - signin / google: the server is up, but Google refuses: every data request gets "please sign in with Google
+ *   again" (401) or "couldn't reach Google" (503), as on 2026-12-14 to 16. Pages, the health check and the session
+ *   still work.
  */
-export type Mode = 'up' | 'down' | 'waking';
+export type Mode = 'up' | 'down' | 'waking' | 'signin' | 'google';
 
 export interface Harness {
   base: string;
@@ -76,6 +79,23 @@ export async function startHarness(): Promise<Harness> {
   });
   proxy.on('request', (req, res) => {
     if (mode === 'down') return req.socket.destroy();
+    const url = req.url ?? '';
+    if (
+      (mode === 'signin' || mode === 'google') &&
+      url.startsWith('/api/') &&
+      !url.startsWith('/api/health') &&
+      !url.startsWith('/api/auth/')
+    ) {
+      res.writeHead(mode === 'signin' ? 401 : 503, { 'content-type': 'application/json' });
+      return res.end(
+        JSON.stringify({
+          error:
+            mode === 'signin'
+              ? { code: 'needs_sign_in', message: 'Please sign in with Google again.' }
+              : { code: 'google_unavailable', message: "We couldn't reach Google right now." },
+        }),
+      );
+    }
     if (mode === 'waking') {
       if ((req.headers.accept ?? '').includes('text/html')) {
         res.writeHead(503, {

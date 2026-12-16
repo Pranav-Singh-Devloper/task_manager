@@ -115,17 +115,23 @@ export class GoogleAuth {
       ...current,
       ownerEmail: email,
       refreshTokenEnc: refreshToken ? encrypt(refreshToken, key) : current.refreshTokenEnc,
-      grantedScopes: [...new Set([...(current.grantedScopes ?? []), ...scopes])],
+      // A new token has only the permissions given with it; the old token's go with the old token.
+      grantedScopes: refreshToken
+        ? [...new Set(scopes)]
+        : [...new Set([...(current.grantedScopes ?? []), ...scopes])],
       tokenInvalid: false,
     });
     this.cached = null;
   }
 
-  /** Google rejected the refresh token. Jobs pause and everyone sees "Please sign in again". No data is lost. */
+  /**
+   * Google rejected the refresh token, or it lacks a permission the app needs. Jobs pause and everyone sees "Please
+   * sign in again"; the next sign-in asks for every permission again. No data is lost.
+   */
   async markInvalid(): Promise<void> {
     const current = await this.state.read();
     if (current && !current.tokenInvalid)
-      await this.state.write({ ...current, tokenInvalid: true });
+      await this.state.write({ ...current, tokenInvalid: true, grantedScopes: [] });
     this.cached = null;
   }
 

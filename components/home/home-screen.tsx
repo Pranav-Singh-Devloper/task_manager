@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { NextMeetings } from '@/components/dashboard/next-meetings';
 import { Welcome } from '@/components/dashboard/welcome';
 import { tileHref, useTileWords } from '@/components/trackers/kpi-tiles';
+import { Button } from '@/components/ui/button';
 import { api } from '@/lib/api';
 import { useMeta, useTrackerSummaries, type Meta, type TrackerSummary } from '@/lib/queries';
 import type { Meeting } from '@/shared/meeting';
@@ -26,7 +27,14 @@ export function HomeScreen() {
   const t = useTranslations('home');
   const meta = useMeta();
   if (meta.isPending) return <p>{t('loading')}</p>;
-  if (!meta.data) return null;
+  // Never a blank page: say so, and offer to try again.
+  if (!meta.data)
+    return (
+      <div role="alert" className="flex flex-wrap items-center gap-3">
+        <p className="font-semibold">{t('loadFailed')}</p>
+        <Button onClick={() => void meta.refetch()}>{t('tryAgain')}</Button>
+      </div>
+    );
   return <Home meta={meta.data} />;
 }
 

@@ -100,7 +100,11 @@ export function createApp({ env, google, logger, auth }: AppDeps): Express {
         { status: err.status, reason: err.reason, path: req.path },
         'google request failed',
       );
-      if (err.reason === 'invalid_grant' || err.reason === 'needs_sign_in') {
+      if (
+        err.reason === 'invalid_grant' ||
+        err.reason === 'needs_sign_in' ||
+        err.reason === 'insufficient_scopes'
+      ) {
         res
           .status(401)
           .json({ error: { code: 'needs_sign_in', message: 'Please sign in with Google again.' } });

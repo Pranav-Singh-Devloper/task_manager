@@ -89,6 +89,38 @@ describe('run()', () => {
   it('returns the value on success', async () => {
     expect(await run(ctx([]), async () => 42)).toBe(42);
   });
+
+  it('a token without a needed permission asks for a new sign-in, like a dead one (2026-12-16)', async () => {
+    const calls: string[] = [];
+    // What Sheets answered when the owner signed in with the Drive box left unticked.
+    await expect(
+      run(ctx(calls), async () => {
+        throw {
+          message: 'Request had insufficient authentication scopes.',
+          response: {
+            status: 403,
+            data: {
+              error: {
+                code: 403,
+                status: 'PERMISSION_DENIED',
+                errors: [{ reason: 'insufficientPermissions' }],
+                details: [{ reason: 'ACCESS_TOKEN_SCOPE_INSUFFICIENT' }],
+              },
+            },
+          },
+        };
+      }),
+    ).rejects.toMatchObject({ status: 401, reason: 'insufficient_scopes' });
+    expect(calls).toEqual(['invalid']);
+  });
+
+  it('an ordinary "no access to this file" stays a 403', async () => {
+    const err = toGoogleError({
+      message: 'The caller does not have permission',
+      response: { status: 403, data: { error: { errors: [{ reason: 'forbidden' }] } } },
+    });
+    expect(err).toMatchObject({ status: 403, reason: 'forbidden' });
+  });
 });
 
 describe('Sheets helpers', () => {

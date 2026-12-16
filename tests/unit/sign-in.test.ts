@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { decideSignIn, needsSignIn, ownerIsReady } from '../../server/services/signIn';
+import { OWNER_SCOPES, hasOwnerScopes } from '../../server/services/google/auth';
+import {
+  scopesAfterSignIn,
+  decideSignIn,
+  needsSignIn,
+  ownerIsReady,
+} from '../../server/services/signIn';
 
 const env = {
   ownerEmail: 'dad@example.com',
@@ -62,4 +68,29 @@ describe('needsSignIn (the "sign in again" banner)', () => {
     expect(needsSignIn('live', { ...ready, tokenInvalid: true })).toBe(true));
   it('is off when the token is fine', () => expect(needsSignIn('live', ready)).toBe(false));
   it('is always off in mock mode', () => expect(needsSignIn('mock', null)).toBe(false));
+});
+
+describe('scopesAfterSignIn (the permissions the saved token will have)', () => {
+  const identity = ['openid', 'email', 'profile'];
+  const full = [...identity, ...OWNER_SCOPES];
+
+  it('a new token with a box left unticked is not enough, whatever the old token had (2026-12-16)', () => {
+    const scopes = scopesAfterSignIn(
+      { grantedScopes: full },
+      { refreshToken: 'new', scopes: identity },
+    );
+    expect(hasOwnerScopes(scopes)).toBe(false);
+  });
+
+  it('a new token with every box ticked is enough', () => {
+    expect(hasOwnerScopes(scopesAfterSignIn(null, { refreshToken: 'new', scopes: full }))).toBe(
+      true,
+    );
+  });
+
+  it('without a new token the saved one stays, with its own permissions', () => {
+    expect(hasOwnerScopes(scopesAfterSignIn({ grantedScopes: full }, { scopes: identity }))).toBe(
+      true,
+    );
+  });
 });

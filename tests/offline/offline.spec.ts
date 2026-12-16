@@ -227,3 +227,43 @@ test('a row changed elsewhere meanwhile is not overwritten without asking', asyn
     ((await res.json()) as { row: { values: Record<string, unknown> } }).row.values[note.key],
   ).toBe('Mine');
 });
+
+for (const [mode, title] of [
+  ['signin', 'Google has signed the app out'],
+  ['google', "Google isn't answering right now"],
+] as const) {
+  test(`when the server is up but ${mode === 'signin' ? 'Google signed the app out' : 'Google is down'}, the copy is shown and changes wait`, async ({
+    page,
+  }) => {
+    const copy = await prepare(page);
+    const list = copy.trackers.find((t) => t.rows.length > 1)!;
+    const row = list.rows[0]!;
+    const note = await noteField(page, list.tracker.slug);
+    const text = `While Google was away ${Date.now()}`;
+
+    h.setMode(mode);
+    await page.goto(`${h.base}/`);
+    await expect(page.getByText(title)).toBeVisible();
+    // The home page has its lists and numbers, from the copy.
+    await expect(page.getByRole('link', { name: list.tracker.name }).first()).toBeVisible();
+
+    await page.goto(`${h.base}/trackers/${list.tracker.slug}/${row.id}`);
+    await page.getByLabel(note.label).fill(text);
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/trackers/${list.tracker.slug}$`));
+    await expect(page.getByText(/1 change is saved on this computer/)).toBeVisible();
+
+    h.setMode('up');
+    await page.getByRole('button', { name: 'Check again' }).click();
+    await expect(page.getByText(title)).toBeHidden({ timeout: 30_000 });
+    await expect(page.getByText(/saved on this computer|being sent/)).toHaveCount(0, {
+      timeout: 30_000,
+    });
+    const res = await page.request.get(
+      `${h.base}/api/trackers/${list.tracker.slug}/rows/${row.id}`,
+    );
+    expect(
+      ((await res.json()) as { row: { values: Record<string, unknown> } }).row.values[note.key],
+    ).toBe(text);
+  });
+}

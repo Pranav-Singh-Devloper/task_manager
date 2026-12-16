@@ -44,6 +44,15 @@ export function toGoogleError(err: unknown): GoogleApiError {
   }
 
   const status = e.response?.status ?? e.status ?? (typeof e.code === 'number' ? e.code : 500);
+  // The token works but lacks a permission (a box left unticked on Google's consent screen): only a new sign-in
+  // with every box ticked fixes it, so it is handled like an expired sign-in.
+  if (
+    status === 403 &&
+    (/insufficient authentication scopes/i.test(message) ||
+      /ACCESS_TOKEN_SCOPE_INSUFFICIENT/.test(JSON.stringify(data)))
+  ) {
+    return new GoogleApiError(401, message, 'insufficient_scopes');
+  }
   const nested = (data.error as { errors?: { reason?: string }[] } | undefined)?.errors?.[0]
     ?.reason;
   const reason = oauthError ?? e.errors?.[0]?.reason ?? nested ?? 'unknown';
@@ -65,7 +74,8 @@ export async function run<T>(ctx: LiveContext, fn: () => Promise<T>): Promise<T>
     );
   } catch (err) {
     const normalised = toGoogleError(err);
-    if (normalised.reason === 'invalid_grant') await ctx.onInvalidGrant();
+    if (normalised.reason === 'invalid_grant' || normalised.reason === 'insufficient_scopes')
+      await ctx.onInvalidGrant();
     throw normalised;
   }
 }

@@ -5,9 +5,11 @@ import { useFormatter, useTranslations } from 'next-intl';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import {
   connection,
+  dataTrouble,
   onReconnect,
   probe,
   subscribeConnection,
+  subscribeTrouble,
   type Connection,
 } from '@/lib/offline/connection';
 import {
@@ -34,6 +36,7 @@ export function OfflineBanner() {
   const client = useQueryClient();
   const state = useSyncExternalStore(subscribeConnection, connection, serverConnection);
   const copy = useSyncExternalStore(subscribeCopy, currentCopy, () => null);
+  const trouble = useSyncExternalStore(subscribeTrouble, dataTrouble, () => null);
   const [checking, setChecking] = useState(false);
 
   useEffect(() => {
@@ -69,7 +72,10 @@ export function OfflineBanner() {
     };
   }, [client]);
 
-  if (state === 'online') return null;
+  if (state === 'online' && !trouble) return null;
+  // Why the copy is shown: the server can't be reached, or it can but Google can't give it the data.
+  const title =
+    state === 'offline' ? t('title') : trouble === 'signin' ? t('titleSignIn') : t('titleGoogle');
   const sheet = copy ? `https://docs.google.com/spreadsheets/d/${copy.spreadsheetId}` : null;
   return (
     <div
@@ -77,7 +83,7 @@ export function OfflineBanner() {
       className="mb-6 flex flex-wrap items-center gap-3 rounded-xl border-ui border-accent bg-accent-soft p-4"
     >
       <div className="min-w-0 flex-1">
-        <p className="font-semibold">{t('title')}</p>
+        <p className="font-semibold">{title}</p>
         <p className="text-muted">
           {copy
             ? t('showingCopy', {
@@ -100,7 +106,9 @@ export function OfflineBanner() {
         disabled={checking}
         onClick={async () => {
           setChecking(true);
-          await probe();
+          if (state === 'offline') await probe();
+          // The server is up: ask it for the data again (a success clears the banner and sends what waited).
+          else await client.invalidateQueries();
           setChecking(false);
         }}
       >

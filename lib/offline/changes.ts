@@ -335,8 +335,7 @@ export function applyChange(source: OfflineCopy, change: Change, now = new Date(
           .filter((x) => x.category_slug === change.category)
           .reduce((mx, x) => Math.max(mx, Number(x.values.sr_no) || 0), 0) + 1;
       // Every column of the row is there, blank or not, as when it is read back from the Sheet.
-      for (const f of fields)
-        if (f.type !== 'computed' && !(f.key in values)) values[f.key] = null;
+      for (const f of fields) if (f.type !== 'computed' && !(f.key in values)) values[f.key] = null;
       const m: Meeting = {
         id: change.id,
         category_slug: change.category,

@@ -1,7 +1,7 @@
 import { rowName } from '@/shared/trackerKpis';
 import type { FieldValue } from '@/shared/types';
 import { NetworkError } from '../api-errors';
-import { connection, markOffline, notFromServer } from './connection';
+import { connection, markOffline, notFromServer, setTrouble, troubleOf } from './connection';
 import { applyChange, alreadyThere, targetOf, requestOf, type Change } from './changes';
 import { currentCopy, loadCopy, saveCopy, setCopyTransform } from './copy';
 import { idbGet, idbSet } from './idb';
@@ -224,10 +224,24 @@ export function flushOutbox(): Promise<number> {
           break;
         }
         // Signed out meanwhile: keep everything for after the next sign-in.
-        if (res.status === 401) break;
+        if (res.status === 401) {
+          if (res.headers.get('content-type')?.includes('json')) {
+            const code = (
+              (await res.json().catch(() => null)) as { error?: { code?: string } } | null
+            )?.error?.code;
+            setTrouble(troubleOf(401, code));
+          }
+          break;
+        }
         const data = (await res.json().catch(() => null)) as {
           error?: { code?: string; message?: string };
         } | null;
+        // Google can't take changes now (its sign-in ended, or it is down): keep everything, try again later.
+        const trouble = troubleOf(res.status, data?.error?.code);
+        if (trouble) {
+          setTrouble(trouble);
+          break;
+        }
 
         if (res.ok) {
           const rev = revIn(data);

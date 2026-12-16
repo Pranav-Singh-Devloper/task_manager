@@ -36,3 +36,18 @@ export function needsSignIn(mode: Env['googleMode'], state: AppState | null): bo
   if (mode === 'mock') return false;
   return !state?.refreshTokenEnc || Boolean(state.tokenInvalid);
 }
+
+/**
+ * The permissions the owner's token will have after this sign-in. A new refresh token replaces the saved one, so
+ * only its own permissions count: Google's consent screen has a box per permission, and a sign-in with Drive and
+ * Calendar left unticked used to pass because the old token's permissions were counted too (2026-12-16: every
+ * Sheets call then failed with "insufficient authentication scopes"). Without a new token the saved one stays.
+ */
+export function scopesAfterSignIn(
+  state: { grantedScopes?: string[] } | null,
+  grant: { refreshToken?: string; scopes: string[] },
+): string[] {
+  return grant.refreshToken
+    ? [...new Set(grant.scopes)]
+    : [...new Set([...(state?.grantedScopes ?? []), ...grant.scopes])];
+}
